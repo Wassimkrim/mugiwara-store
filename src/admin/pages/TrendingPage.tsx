@@ -1,0 +1,233 @@
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Eye, Flame, Loader2, Pin, PinOff, RefreshCw, Save, ShoppingCart } from 'lucide-react';
+import SortableList from '../components/SortableList';
+import { useAdminToast } from '../components/Toast';
+import {
+  fetchAdminProductStats,
+  getTrendingProducts,
+  type ProductStatRow,
+} from '../../services/products';
+import { saveSettingKey, upsertProduct } from '../../services/adminService';
+import type { Category, Product, ProductSection, StoreSettings, TrendingConfig } from '../../types/store';
+
+interface TrendingPageProps {
+  products: Product[];
+  categories: Category[];
+  settings: StoreSettings;
+  onRefresh: () => Promise<void>;
+}
+
+export default function TrendingPage({
+  products,
+  categories,
+  settings,
+  onRefresh,
+}: TrendingPageProps) {
+  const { showToast } = useAdminToast();
+  const [config, setConfig] = useState<TrendingConfig>(
+    settings.trending_config || { mode: 'mixed', days: 30, limit: 15 }
+  );
+  const [saving, setSaving] = useState(false);
+  const [stats, setStats] = useState<ProductStatRow[]>([]);
+  const [preview, setPreview] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [sectionF, setSectionF] = useState<'all' | ProductSection>('all');
+  const [catF, setCatF] = useState('all');
+
+  const loadStats = useCallback(async (days: number) => {
+    setLoading(true);
+    try {
+      const [s, p] = await Promise.all([
+        fetchAdminProductStats(days).catch(() => []),
+        getTrendingProducts({ limit: 10 }).catch(() => []),
+      ]);
+      setStats(s);
+      setPreview(p);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadStats(config.days);
+  }, [config.days, loadStats]);
+
+  const handleSaveConfig = async () => {
+    setSaving(true);
+    try {
+      await saveSettingKey('trending_config', config);
+      await onRefresh();
+      await loadStats(config.days);
+      showToast('success', 'تم حفظ إعدادات الأكثر رواجاً');
+    } catch {
+      showToast('error', 'تعذر حفظ الإعدادات');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const pinned = useMemo(
+    () => [...products].filter((p) => p.is_trending).sort((a, b) => a.sort_order - b.sort_order),
+    [products]
+  );
+
+  const mergedStats = useMemo(() => {
+    const map = new Map(stats.map((r) => [r.product_id, r]));
+    return products
+      .map((p) => {
+        const s = map.get(p.id);
+        return {
+          product: p,
+          views: s?.views ?? 0,
+          cart_adds: s?.cart_adds ?? 0,
+          total: s?.total_events ?? 0,
+        };
+      })
+      .filter((r) => (sectionF === 'all' || r.product.section === sectionF) && (catF === 'all' || r.product.category_id === catF))
+      .sort((a, b) => b.views - a.views || b.total - a.total);
+  }, [stats, products, sectionF, catF]);
+
+  const togglePin = async (p: Product) => {
+    await upsertProduct({ id: p.id, is_trending: !p.is_trending });
+    await onRefresh();
+    await loadStats(config.days);
+    showToast('success', p.is_trending ? 'تم إلغاء التثبيت' : 'تم التثبيت في TRENDING');
+  };
+
+  return (
+    <div dir="rtl" className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-arabic text-xl font-bold text-[#1B5870] flex items-center gap-2">
+          <Flame className="h-5 w-5 text-[#E03A3E]" />
+          <span>الأكثر رواجاً (TRENDING)</span>
+        </h2>
+        <button type="button" disabled={saving} onClick={handleSaveConfig} className="inline-flex items-center gap-1.5 rounded-xl bg-[#00AEEF] px-4 py-2 font-arabic text-xs text-white cursor-pointer">
+          <Save className="h-4 w-4" />
+          <span>{saving ? 'جاري الحفظ...' : 'حفظ الإعدادات'}</span>
+        </button>
+      </div>
+
+      {/* Mode / Days / Limit */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div>
+          <label className="block font-arabic text-xs text-slate-600 mb-1">نظام الاختيار</label>
+          <select value={config.mode} onChange={(e) => setConfig({ ...config, mode: e.target.value as TrendingConfig['mode'] })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-xs">
+            <option value="mixed">مختلط (مثبت + تلقائي)</option>
+            <option value="auto">تلقائي حسب المشاهدات والسلة</option>
+            <option value="manual">يدوي (المثبت فقط)</option>
+          </select>
+        </div>
+        <div>
+          <label className="block font-arabic text-xs text-slate-600 mb-1">الفترة الزمنية</label>
+          <select value={config.days} onChange={(e) => setConfig({ ...config, days: Number(e.target.value) as TrendingConfig['days'] })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-xs">
+            <option value={7}>آخر 7 أيام</option>
+            <option value={30}>آخر 30 يوم</option>
+            <option value={90}>آخر 90 يوم</option>
+            <option value={3650}>الكل</option>
+          </select>
+        </div>
+        <div>
+          <label className="block font-arabic text-xs text-slate-600 mb-1">عدد المنتجات</label>
+          <input type="number" min={1} max={60} dir="ltr" value={config.limit} onChange={(e) => setConfig({ ...config, limit: Number(e.target.value) || 15 })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-xs" />
+        </div>
+      </div>
+
+      {/* Live Preview */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-arabic text-sm font-bold text-[#1B5870]">معاينة مباشرة (أول 10)</h3>
+          <button type="button" onClick={() => loadStats(config.days)} className="inline-flex items-center gap-1 rounded-lg bg-[#EBF7FD] px-2.5 py-1 font-arabic text-xs text-[#1B5870] cursor-pointer">
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>تحديث</span>
+          </button>
+        </div>
+        {loading ? (
+          <div className="py-6 flex justify-center text-[#00AEEF]"><Loader2 className="h-5 w-5 animate-spin" /></div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {preview.slice(0, 10).map((p, idx) => (
+              <div key={p.id} className="rounded-xl border border-slate-200 p-2 text-center">
+                <div className="relative aspect-square rounded-lg bg-slate-200 overflow-hidden mb-1">
+                  {p.images?.[0] && <img src={p.images[0]} alt="" className="h-full w-full object-cover" />}
+                  <span className="absolute top-1 right-1 rounded-full bg-black/70 px-1.5 text-[10px] font-latin text-white">#{idx + 1}</span>
+                </div>
+                <p dir="ltr" className="font-latin text-[10px] text-[#00A3E0] truncate">{p.name}</p>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Pinned Sortable */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+        <h3 className="font-arabic text-sm font-bold text-[#1B5870]">المنتجات المثبتة ({pinned.length})</h3>
+        <SortableList
+          items={pinned}
+          onReorder={async (next) => {
+            await Promise.all(next.map((item, i) => upsertProduct({ id: item.id, sort_order: i + 1 })));
+            await onRefresh();
+            showToast('success', 'تم تحديث الترتيب');
+          }}
+          renderItem={(p) => (
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className="h-9 w-9 rounded-lg bg-slate-200 overflow-hidden shrink-0">
+                  {p.images?.[0] && <img src={p.images[0]} alt="" className="h-full w-full object-cover" />}
+                </div>
+                <span dir="ltr" className="font-latin text-xs text-[#00A3E0] truncate">{p.name}</span>
+              </div>
+              <button type="button" onClick={() => togglePin(p)} className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-2.5 py-1 font-arabic text-xs text-red-600 cursor-pointer">
+                <PinOff className="h-3 w-3" />
+                <span>إلغاء</span>
+              </button>
+            </div>
+          )}
+        />
+      </div>
+
+      {/* Stats table */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-wrap gap-2">
+          <select value={sectionF} onChange={(e) => setSectionF(e.target.value as 'all' | ProductSection)} className="rounded-xl border border-slate-200 px-3 py-1.5 font-arabic text-xs">
+            <option value="all">كل الأقسام</option>
+            <option value="mugs">أكواب</option>
+            <option value="poster">بوستر</option>
+            <option value="puzzle">إطارات سداسية</option>
+          </select>
+          <select value={catF} onChange={(e) => setCatF(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-1.5 font-arabic text-xs">
+            <option value="all">كل الأصناف</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-right text-xs">
+            <thead className="bg-slate-50 text-slate-600 font-arabic">
+              <tr>
+                <th className="p-2.5">المنتج</th>
+                <th className="p-2.5"><Eye className="inline h-3.5 w-3.5 text-[#00AEEF] ml-1" />مشاهدات</th>
+                <th className="p-2.5"><ShoppingCart className="inline h-3.5 w-3.5 text-[#2DBE3C] ml-1" />السلة</th>
+                <th className="p-2.5">تثبيت</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {mergedStats.map(({ product, views, cart_adds }) => (
+                <tr key={product.id}>
+                  <td dir="ltr" className="p-2.5 font-latin text-[#00A3E0] text-right">{product.name}</td>
+                  <td className="p-2.5 font-latin tabular-nums">{views}</td>
+                  <td className="p-2.5 font-latin text-[#2DBE3C] tabular-nums">{cart_adds}</td>
+                  <td className="p-2.5">
+                    <button type="button" onClick={() => togglePin(product)} className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-arabic cursor-pointer ${product.is_trending ? 'bg-[#E03A3E] text-white' : 'bg-[#EBF7FD] text-[#1B5870]'}`}>
+                      <Pin className="h-3 w-3" />
+                      <span>{product.is_trending ? 'مثبت' : 'تثبيت'}</span>
+                    </button>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+}

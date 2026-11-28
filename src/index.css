@@ -1,0 +1,103 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Abdo Logo";
+  src:
+    local("Abdo Logo"),
+    local("Abdo Logo Regular"),
+    local("AbdoLogo-Regular"),
+    local("AbdoLogo"),
+    local("ABDOL LOGO"),
+    url("/fonts/AbdoLogo-Regular.woff2") format("woff2"),
+    url("/fonts/AbdoLogo-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-latin: "Barlow", sans-serif;
+  --font-arabic: "Abdo Logo", "Cairo", sans-serif;
+
+  --color-blue-primary: #00AEEF;
+  --color-blue-mid: #00B8F1;
+  --color-blue-light: #44C6F6;
+  --color-blue-soft: #8ED8F8;
+  --color-bg-pale: #C8EAF9;
+  --color-pill-dark: rgba(0, 110, 160, 0.45);
+  --color-red-accent: #E03A3E;
+  --color-green-accent: #00D120;
+  --color-green-soft: #2DBE3C;
+  --color-gray-btn: #8A8A8A;
+  --color-product-title: #00A3E0;
+  --color-section-teal: #1B5870;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-bg-pale);
+  font-family: var(--font-latin), var(--font-arabic);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+.font-latin {
+  font-family: var(--font-latin);
+  font-weight: var(--font-latin-weight, 800);
+}
+
+.font-arabic {
+  font-family: var(--font-arabic);
+  font-weight: var(--font-arabic-weight, 400);
+  font-synthesis: none;
+}
+
+.text-outline-blue {
+  color: #ffffff;
+  font-family: var(--font-latin);
+  font-weight: 800;
+  -webkit-text-stroke: 6px var(--color-blue-primary);
+  paint-order: stroke fill;
+  text-shadow: 0 2px 8px rgba(0, 110, 160, 0.25);
+}
+
+@keyframes subtleGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(224, 58, 62, 0.45), 0 6px 18px rgba(224, 58, 62, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(224, 58, 62, 0), 0 8px 22px rgba(224, 58, 62, 0.4);
+  }
+}
+
+.btn-order-glow {
+  animation: subtleGlow 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-order-glow {
+    animation: none;
+  }
+}
+
+/* Clean horizontal scrollbar hiding for category/filter strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Print sheet styles for admin order invoices */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

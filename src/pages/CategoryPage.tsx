@@ -1,0 +1,268 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { ChevronRight } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import PageShell from '../components/PageShell';
+import ProductCard from '../components/ProductCard';
+import BottomSectionCards from '../components/BottomSectionCards';
+import BottomFooterBar from '../components/BottomFooterBar';
+import LoadMorePill from '../components/LoadMorePill';
+import { useStore } from '../context/StoreContext';
+import { getTrendingProducts } from '../services/products';
+import type { Product, ProductSection } from '../types/store';
+
+interface CategoryPageProps {
+  sectionMode?: ProductSection;
+}
+
+export default function CategoryPage({ sectionMode }: CategoryPageProps) {
+  const { slug } = useParams<{ slug: string }>();
+  const navigate = useNavigate();
+  const { categories, subFilters, products, settings } = useStore();
+  const prefersReducedMotion = useReducedMotion();
+
+  const subFilterScrollRef = useRef<HTMLDivElement | null>(null);
+  const catScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const activeCategory = useMemo(() => {
+    if (slug) {
+      return categories.find((c) => c.slug === slug) || categories[0];
+    }
+    return categories[0];
+  }, [categories, slug]);
+
+  const [selectedSubFilterId, setSelectedSubFilterId] = useState<string | null>(null);
+  const [visibleCount, setVisibleCount] = useState(12);
+  const [trendingVisible, setTrendingVisible] = useState(9);
+  const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    const categoryId = !sectionMode ? activeCategory?.id : undefined;
+    if (!sectionMode && !categoryId) {
+      setTrendingProducts([]);
+      return;
+    }
+
+    const loadTrending = async () => {
+      try {
+        const list = await getTrendingProducts({
+          section: sectionMode,
+          categoryId,
+          limit: 9,
+        });
+        if (active) {
+          setTrendingProducts(list);
+        }
+      } catch {
+        if (active) setTrendingProducts([]);
+      }
+    };
+
+    loadTrending();
+    const intervalId = window.setInterval(loadTrending, 300_000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+    };
+  }, [sectionMode, activeCategory?.id]);
+
+  const categorySubFilters = useMemo(() => {
+    if (!activeCategory) return [];
+    return subFilters.filter((sf) => sf.category_id === activeCategory.id);
+  }, [subFilters, activeCategory]);
+
+  const filteredProducts = useMemo(() => {
+    return products.filter((p) => {
+      if (sectionMode && p.section !== sectionMode) return false;
+      if (!sectionMode && activeCategory && p.category_id !== activeCategory.id) return false;
+      if (selectedSubFilterId && p.sub_filter_id !== selectedSubFilterId) return false;
+      return true;
+    });
+  }, [products, sectionMode, activeCategory, selectedSubFilterId]);
+
+  const sectionHeading = sectionMode
+    ? sectionMode === 'poster'
+      ? 'POSTER'
+      : sectionMode === 'puzzle'
+      ? 'INFINITE PUZZEL'
+      : 'Categories'
+    : settings.interface_texts?.categories_title || 'Categories';
+
+  const handleSelectCategory = (catSlug: string) => {
+    setSelectedSubFilterId(null);
+    setVisibleCount(12);
+    if (sectionMode) {
+      // In section mode (Poster / Puzzle), filter by category via route or keep section? Navigate to category
+      navigate(`/category/${catSlug}`);
+    } else {
+      navigate(`/category/${catSlug}`);
+    }
+  };
+
+  return (
+    <PageShell>
+      {/* Categories Title + Bar where active category is a wide white-outlined pill */}
+      <section aria-label="Category browser">
+        <h1 className="text-outline-blue text-[26px] sm:text-3xl leading-none mb-1.5">
+          {sectionHeading}
+        </h1>
+
+        <div
+          className="relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-4 sm:py-3 backdrop-blur-sm"
+          style={{ backgroundColor: 'var(--color-pill-dark)' }}
+        >
+          <div
+            ref={catScrollRef}
+            className="flex items-center gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar pr-5"
+          >
+            {categories.map((cat) => {
+              const isActive = !sectionMode && activeCategory?.id === cat.id;
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => handleSelectCategory(cat.slug)}
+                  className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl"
+                >
+                  <motion.div
+                    layout={!prefersReducedMotion}
+                    transition={{ type: 'spring', stiffness: 320, damping: 24 }}
+                    className={`h-[48px] sm:h-[60px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
+                      isActive ? 'w-[96px] sm:w-[126px]' : 'w-[48px] sm:w-[60px]'
+                    }`}
+                    style={{ backgroundColor: 'var(--color-blue-primary)' }}
+                  >
+                    {cat.image_url ? (
+                      <img
+                        src={cat.image_url}
+                        alt={cat.name}
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <span className="font-latin text-xs sm:text-sm text-white/90">
+                        {isActive ? cat.name : cat.name.slice(0, 2)}
+                      </span>
+                    )}
+                  </motion.div>
+                  <span className="mt-1 font-latin text-[10px] sm:text-xs text-white uppercase tracking-wide whitespace-nowrap">
+                    {cat.name}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            aria-label="Scroll categories"
+            onClick={() => catScrollRef.current?.scrollBy({ left: 140, behavior: 'smooth' })}
+            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-black/80 hover:text-white cursor-pointer"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        {/* Sub-filters white pills row (Anime names etc.) */}
+        {!sectionMode && categorySubFilters.length > 0 && (
+          <div className="relative mt-2.5 flex items-center">
+            <div
+              ref={subFilterScrollRef}
+              className="flex items-center gap-2 overflow-x-auto no-scrollbar pr-8 py-0.5 w-full"
+            >
+              <button
+                type="button"
+                onClick={() => setSelectedSubFilterId(null)}
+                className={`shrink-0 rounded-full px-4 py-1.5 font-latin text-[11px] sm:text-xs uppercase whitespace-nowrap shadow-xs transition-colors cursor-pointer ${
+                  selectedSubFilterId === null
+                    ? 'bg-[#00AEEF] text-white border border-white'
+                    : 'bg-white text-[#00A3E0] hover:bg-white/90'
+                }`}
+              >
+                ALL
+              </button>
+              {categorySubFilters.map((sf) => {
+                const active = selectedSubFilterId === sf.id;
+                return (
+                  <button
+                    key={sf.id}
+                    type="button"
+                    onClick={() =>
+                      setSelectedSubFilterId((prev) => (prev === sf.id ? null : sf.id))
+                    }
+                    className={`shrink-0 rounded-full px-4 py-1.5 font-latin text-[11px] sm:text-xs uppercase whitespace-nowrap shadow-xs transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#00AEEF] text-white border border-white'
+                        : 'bg-white text-[#00A3E0] hover:bg-white/90'
+                    }`}
+                  >
+                    {sf.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            <button
+              type="button"
+              aria-label="Scroll filters"
+              onClick={() =>
+                subFilterScrollRef.current?.scrollBy({ left: 160, behavior: 'smooth' })
+              }
+              className="absolute right-0 flex h-7 w-7 items-center justify-center rounded-full bg-white/80 text-slate-800 shadow-xs cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </section>
+
+      {/* Main Filtered Product Grid (3x4 on mobile, 5 cols on desktop) */}
+      <section aria-label="Category products" className="mt-3.5">
+        {filteredProducts.length === 0 ? (
+          <div className="rounded-2xl bg-white/85 p-8 text-center">
+            <p className="font-arabic text-base text-slate-600">
+              لا توجد منتجات مطابقة حالياً
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3.5">
+            {filteredProducts.slice(0, visibleCount).map((product, index) => (
+              <ProductCard key={product.id} product={product} index={index} />
+            ))}
+          </div>
+        )}
+
+        <LoadMorePill
+          visible={visibleCount < filteredProducts.length}
+          onClick={() => setVisibleCount((c) => c + 12)}
+        />
+      </section>
+
+      {/* TRENDING section (hidden when RPC returns empty) */}
+      {trendingProducts.length > 0 && (
+        <section aria-label="Trending products" className="mt-6">
+          <h2
+            className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
+            style={{ color: 'var(--color-red-accent)' }}
+          >
+            {settings.interface_texts?.trending_title || 'TRENDING'}
+          </h2>
+
+          <div className="grid grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3.5">
+            {trendingProducts.slice(0, trendingVisible).map((product, index) => (
+              <ProductCard key={product.id} product={product} index={index} />
+            ))}
+          </div>
+
+          <LoadMorePill
+            visible={trendingVisible < trendingProducts.length}
+            onClick={() => setTrendingVisible((c) => c + 9)}
+          />
+        </section>
+      )}
+
+      <BottomFooterBar />
+      <BottomSectionCards />
+    </PageShell>
+  );
+}

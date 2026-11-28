@@ -1,0 +1,309 @@
+import React, { useMemo, useState } from 'react';
+import { Copy, Edit3, Flame, Plus, Search, Trash2 } from 'lucide-react';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { useAdminToast } from '../components/Toast';
+import ProductFormModal from './ProductFormModal';
+import {
+  applyBulkDiscountRpc,
+  bulkMoveProductsCategory,
+  bulkSetProductsActive,
+  clearBulkDiscountRpc,
+  deleteProducts,
+  upsertProduct,
+} from '../../services/adminService';
+import type {
+  Category,
+  Product,
+  ProductSection,
+  ProductType,
+  StoreSettings,
+  SubFilter,
+} from '../../types/store';
+
+interface ProductsPageProps {
+  products: Product[];
+  categories: Category[];
+  subFilters: SubFilter[];
+  productTypes: ProductType[];
+  settings: StoreSettings;
+  onRefresh: () => Promise<void>;
+}
+
+export default function ProductsPage({
+  products,
+  categories,
+  subFilters,
+  productTypes,
+  settings,
+  onRefresh,
+}: ProductsPageProps) {
+  const { showToast } = useAdminToast();
+  const [search, setSearch] = useState('');
+  const [sectionF, setSectionF] = useState<'all' | ProductSection>('all');
+  const [catF, setCatF] = useState('all');
+  const [typeF, setTypeF] = useState('all');
+  const [stockF, setStockF] = useState<'all' | 'in' | 'out'>('all');
+  const [discF, setDiscF] = useState<'all' | 'yes' | 'no'>('all');
+  const [trendF, setTrendF] = useState<'all' | 'yes' | 'no'>('all');
+
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [moveCategoryId, setMoveCategoryId] = useState('');
+  const [bulkPct, setBulkPct] = useState(15);
+  const [editing, setEditing] = useState<Partial<Product> | null>(null);
+  const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[] | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return products.filter((p) => {
+      if (q && !p.name.toLowerCase().includes(q)) return false;
+      if (sectionF !== 'all' && p.section !== sectionF) return false;
+      if (catF !== 'all' && p.category_id !== catF) return false;
+      if (typeF !== 'all' && p.product_type_id !== typeF) return false;
+      if (stockF === 'in' && !p.in_stock) return false;
+      if (stockF === 'out' && p.in_stock) return false;
+      const hasDisc = Boolean(p.old_price && p.old_price > p.price);
+      if (discF === 'yes' && !hasDisc) return false;
+      if (discF === 'no' && hasDisc) return false;
+      if (trendF === 'yes' && !p.is_trending) return false;
+      if (trendF === 'no' && p.is_trending) return false;
+      return true;
+    });
+  }, [products, search, sectionF, catF, typeF, stockF, discF, trendF]);
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const quickToggle = async (p: Product, field: 'active' | 'in_stock' | 'is_trending') => {
+    try {
+      await upsertProduct({ id: p.id, [field]: !p[field] });
+      await onRefresh();
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر التحديث');
+    }
+  };
+
+  const handleDuplicate = async (p: Product) => {
+    try {
+      const { id: _id, created_at: _c, ...rest } = p;
+      await upsertProduct({ ...rest, name: `${p.name} (نسخة)` });
+      await onRefresh();
+      showToast('success', 'تم نسخ المنتج');
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر النسخ');
+    }
+  };
+
+  const handleBulkMove = async () => {
+    if (!moveCategoryId || selectedIds.length === 0) return;
+    try {
+      await bulkMoveProductsCategory(selectedIds, moveCategoryId);
+      await onRefresh();
+      setSelectedIds([]);
+      showToast('success', 'تم نقل المنتجات المحددة');
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر النقل');
+    }
+  };
+
+  const handleBulkActive = async (active: boolean) => {
+    try {
+      await bulkSetProductsActive(selectedIds, active);
+      await onRefresh();
+      setSelectedIds([]);
+      showToast('success', active ? 'تم إظهار المحدد' : 'تم إخفاء المحدد');
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر التحديث');
+    }
+  };
+
+  const handleBulkDiscount = async (clear = false) => {
+    try {
+      const count = clear
+        ? await clearBulkDiscountRpc({ ids: selectedIds })
+        : await applyBulkDiscountRpc({ percent: bulkPct, ids: selectedIds });
+      await onRefresh();
+      setSelectedIds([]);
+      showToast('success', clear ? `تم إلغاء التخفيض عن ${count} منتج` : `تم تطبيق التخفيض على ${count} منتج`);
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر تنفيذ العملية');
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (!confirmDeleteIds) return;
+    try {
+      await deleteProducts(confirmDeleteIds);
+      await onRefresh();
+      setSelectedIds((prev) => prev.filter((id) => !confirmDeleteIds.includes(id)));
+      showToast('success', 'تم حذف المنتجات المحددة');
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر الحذف');
+    } finally {
+      setConfirmDeleteIds(null);
+    }
+  };
+
+  const currency = settings.currency_label || 'DA';
+
+  return (
+    <div dir="rtl" className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-arabic text-xl font-bold text-[#1B5870]">
+          إدارة المنتجات ({filtered.length})
+        </h2>
+        <button
+          type="button"
+          onClick={() => setEditing({})}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#00AEEF] px-4 py-2 font-arabic text-xs text-white shadow-xs cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          <span>إضافة منتج</span>
+        </button>
+      </div>
+
+      {/* Search + 6 Filters */}
+      <div className="rounded-2xl bg-white p-3 border border-slate-200 space-y-2.5">
+        <div className="relative">
+          <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="بحث باسم المنتج..."
+            className="w-full rounded-xl border border-slate-200 pr-9 pl-3 py-2 font-arabic text-sm"
+          />
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+          <select value={sectionF} onChange={(e) => setSectionF(e.target.value as 'all' | ProductSection)} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
+            <option value="all">كل الأقسام</option>
+            <option value="mugs">أكواب (MUGS)</option>
+            <option value="poster">إطار (POSTER)</option>
+            <option value="puzzle">إطارات سداسية</option>
+          </select>
+          <select value={catF} onChange={(e) => setCatF(e.target.value)} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
+            <option value="all">كل الأصناف</option>
+            {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <select value={typeF} onChange={(e) => setTypeF(e.target.value)} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
+            <option value="all">كل الأنواع</option>
+            {productTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <select value={stockF} onChange={(e) => setStockF(e.target.value as 'all' | 'in' | 'out')} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
+            <option value="all">كل المخزون</option>
+            <option value="in">متوفر</option>
+            <option value="out">نفد</option>
+          </select>
+          <select value={discF} onChange={(e) => setDiscF(e.target.value as 'all' | 'yes' | 'no')} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
+            <option value="all">التخفيض: الكل</option>
+            <option value="yes">مخفض</option>
+            <option value="no">بدون تخفيض</option>
+          </select>
+          <select value={trendF} onChange={(e) => setTrendF(e.target.value as 'all' | 'yes' | 'no')} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
+            <option value="all">TRENDING: الكل</option>
+            <option value="yes">مثبت</option>
+            <option value="no">غير مثبت</option>
+          </select>
+        </div>
+      </div>
+
+      {/* Bulk action bar */}
+      {selectedIds.length > 0 && (
+        <div className="rounded-2xl bg-[#EBF7FD] border border-[#8ED8F8] p-3 flex flex-wrap items-center gap-2">
+          <span className="font-arabic text-xs font-bold text-[#1B5870]">
+            المحدد: {selectedIds.length}
+          </span>
+          <button type="button" onClick={() => handleBulkActive(true)} className="rounded-lg bg-white px-2.5 py-1 font-arabic text-xs text-slate-700 cursor-pointer">إظهار</button>
+          <button type="button" onClick={() => handleBulkActive(false)} className="rounded-lg bg-white px-2.5 py-1 font-arabic text-xs text-slate-700 cursor-pointer">إخفاء</button>
+          <div className="flex items-center gap-1">
+            <select value={moveCategoryId} onChange={(e) => setMoveCategoryId(e.target.value)} className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-arabic text-xs">
+              <option value="">نقل إلى صنف...</option>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+            </select>
+            <button type="button" onClick={handleBulkMove} className="rounded-lg bg-[#00AEEF] px-2.5 py-1 font-arabic text-xs text-white cursor-pointer">نقل</button>
+          </div>
+          <div className="flex items-center gap-1">
+            <input type="number" min={1} max={90} value={bulkPct} onChange={(e) => setBulkPct(Number(e.target.value))} className="w-14 rounded-lg border bg-white px-2 py-1 font-latin text-xs" />
+            <button type="button" onClick={() => handleBulkDiscount(false)} className="rounded-lg bg-[#E03A3E] px-2.5 py-1 font-arabic text-xs text-white cursor-pointer">تطبيق %</button>
+            <button type="button" onClick={() => handleBulkDiscount(true)} className="rounded-lg bg-white px-2.5 py-1 font-arabic text-xs text-slate-700 cursor-pointer">إزالة التخفيض</button>
+          </div>
+          <button type="button" onClick={() => setConfirmDeleteIds(selectedIds)} className="mr-auto rounded-lg bg-red-600 px-2.5 py-1 font-arabic text-xs text-white cursor-pointer">حذف المحدد</button>
+        </div>
+      )}
+
+      {/* List */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+        {filtered.map((p) => {
+          const checked = selectedIds.includes(p.id);
+          return (
+            <div key={p.id} className={`rounded-2xl bg-white border p-3 shadow-xs space-y-2.5 ${checked ? 'border-[#00AEEF] ring-1 ring-[#00AEEF]' : 'border-slate-200'}`}>
+              <div className="flex items-start gap-2.5">
+                <input type="checkbox" checked={checked} onChange={() => toggleSelect(p.id)} className="mt-1 h-4 w-4 accent-[#00AEEF]" />
+                <div className="h-14 w-14 rounded-xl bg-slate-200 overflow-hidden shrink-0">
+                  {p.images?.[0] && <img src={p.images[0]} alt="" className="h-full w-full object-cover" />}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p dir="ltr" className="font-latin text-xs text-[#00A3E0] truncate text-right">{p.name}</p>
+                  <p dir="ltr" className="font-latin text-sm text-slate-900 text-right tabular-nums">
+                    {p.price} {currency}{' '}
+                    {p.old_price && p.old_price > p.price && (
+                      <span className="text-xs text-slate-400 line-through">{p.old_price}</span>
+                    )}
+                  </p>
+                  {(p.colors?.length || 0) > 0 && (
+                    <div className="flex items-center gap-1 mt-1">
+                      {p.colors!.slice(0, 6).map((c, idx) => (
+                        <span key={idx} className="h-3 w-3 rounded-full border border-slate-300" style={{ backgroundColor: c.hex }} />
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-slate-100">
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => quickToggle(p, 'in_stock')} className={`rounded-lg px-2 py-1 font-arabic text-[11px] cursor-pointer ${p.in_stock ? 'bg-green-50 text-[#2DBE3C]' : 'bg-red-50 text-red-600'}`}>
+                    {p.in_stock ? 'متوفر' : 'نفد'}
+                  </button>
+                  <button type="button" onClick={() => quickToggle(p, 'active')} className={`rounded-lg px-2 py-1 font-arabic text-[11px] cursor-pointer ${p.active ? 'bg-[#EBF7FD] text-[#00AEEF]' : 'bg-slate-100 text-slate-500'}`}>
+                    {p.active ? 'ظاهر' : 'مخفي'}
+                  </button>
+                  <button type="button" onClick={() => quickToggle(p, 'is_trending')} className={`rounded-lg p-1 cursor-pointer ${p.is_trending ? 'bg-red-50 text-[#E03A3E]' : 'bg-slate-100 text-slate-400'}`} title="تثبيت في TRENDING">
+                    <Flame className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  <button type="button" onClick={() => setEditing(p)} className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer" title="تعديل"><Edit3 className="h-3.5 w-3.5" /></button>
+                  <button type="button" onClick={() => handleDuplicate(p)} className="p-1.5 rounded-lg bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer" title="نسخ"><Copy className="h-3.5 w-3.5" /></button>
+                  <button type="button" onClick={() => setConfirmDeleteIds([p.id])} className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer" title="حذف"><Trash2 className="h-3.5 w-3.5" /></button>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+
+      {editing && (
+        <ProductFormModal
+          initial={editing}
+          allProducts={products}
+          categories={categories}
+          subFilters={subFilters}
+          productTypes={productTypes}
+          palette={settings.color_palette || []}
+          onClose={() => setEditing(null)}
+          onSaved={onRefresh}
+        />
+      )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteIds)}
+        message={`هل تريد حذف ${confirmDeleteIds?.length || 0} منتج نهائياً؟`}
+        confirmLabel="حذف"
+        onCancel={() => setConfirmDeleteIds(null)}
+        onConfirm={confirmDelete}
+      />
+    </div>
+  );
+}
