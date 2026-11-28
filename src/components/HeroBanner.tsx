@@ -69,13 +69,15 @@ export default function HeroBanner() {
             ease: [0.22, 1, 0.36, 1],
           }}
         >
-          {activeHeroSlides.map((slide) => (
+          {activeHeroSlides.map((slide, sIdx) => (
             <div key={slide.id} className="h-full w-full shrink-0">
               {slide.image_url ? (
                 <Link to={slide.link || '/'} className="block h-full w-full">
                   <img
                     src={slide.image_url}
                     alt={settings.store_name || 'MUGIWARA STORE'}
+                    loading={sIdx === 0 ? 'eager' : 'lazy'}
+                    {...(sIdx === 0 ? { fetchPriority: 'high' } : {})}
                     className="h-full w-full object-cover object-center"
                   />
                 </Link>
