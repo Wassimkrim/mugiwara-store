@@ -22,6 +22,12 @@ export default function SplashLogo() {
   });
 
   useEffect(() => {
+    const splashEl = document.getElementById('native-splash');
+    if (splashEl) {
+      splashEl.style.opacity = '0';
+      window.setTimeout(() => splashEl.remove(), 300);
+    }
+
     if (reduced) {
       if (show) {
         try {
