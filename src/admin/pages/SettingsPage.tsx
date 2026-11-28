@@ -119,10 +119,34 @@ export default function SettingsPage({
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <ImageUploader folder="branding" label="الشعار (Logo)" value={form.logo_url} onChange={(logo_url) => setForm({ ...form, logo_url })} />
-          <ImageUploader folder="branding" label="أيقونة المتصفح (Favicon)" value={form.favicon_url} onChange={(favicon_url) => setForm({ ...form, favicon_url })} />
-          <ImageUploader folder="backgrounds" label="الخلفية 1 (BG1)" value={form.bg1_url} onChange={(bg1_url) => setForm({ ...form, bg1_url })} />
-          <ImageUploader folder="backgrounds" label="الخلفية 2 (BG2)" value={form.bg2_url} onChange={(bg2_url) => setForm({ ...form, bg2_url })} />
+          <ImageUploader
+            folder="branding"
+            label="الشعار (Logo)"
+            ratioHint="الموصى به: 512 × 512 بكسل (PNG أو WebP شفاف)"
+            value={form.logo_url}
+            onChange={(logo_url) => setForm({ ...form, logo_url })}
+          />
+          <ImageUploader
+            folder="branding"
+            label="أيقونة المتصفح (Favicon)"
+            ratioHint="الموصى به: 128 × 128 بكسل (PNG / ICO)"
+            value={form.favicon_url}
+            onChange={(favicon_url) => setForm({ ...form, favicon_url })}
+          />
+          <ImageUploader
+            folder="backgrounds"
+            label="الخلفية 1 (BG1)"
+            ratioHint="الموصى به: 1080 × 1920 بكسل (عمودي 9:16)"
+            value={form.bg1_url}
+            onChange={(bg1_url) => setForm({ ...form, bg1_url })}
+          />
+          <ImageUploader
+            folder="backgrounds"
+            label="الخلفية 2 (BG2)"
+            ratioHint="الموصى به: 1080 × 1920 بكسل (عمودي 9:16)"
+            value={form.bg2_url}
+            onChange={(bg2_url) => setForm({ ...form, bg2_url })}
+          />
         </div>
       </div>
 

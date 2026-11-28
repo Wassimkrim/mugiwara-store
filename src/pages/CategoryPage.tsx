@@ -10,6 +10,7 @@ import LoadMorePill from '../components/LoadMorePill';
 import HeroBanner from '../components/HeroBanner';
 import { useStore } from '../context/StoreContext';
 import { getTrendingProducts } from '../services/products';
+import { useCategorySeo } from '../lib/seo';
 import type { Product, ProductSection } from '../types/store';
 
 interface CategoryPageProps {
@@ -24,6 +25,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
   const subFilterScrollRef = useRef<HTMLDivElement | null>(null);
   const catScrollRef = useRef<HTMLDivElement | null>(null);
+  const [canScrollCats, setCanScrollCats] = useState(false);
 
   const activeCategory = useMemo(() => {
     if (slug) {
@@ -74,6 +76,23 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     return filtered.length > 0 ? filtered : categories;
   }, [categories, sectionMode, activeCategory?.section]);
 
+  useEffect(() => {
+    const el = catScrollRef.current;
+    if (!el) return;
+    const checkOverflow = () => {
+      setCanScrollCats(el.scrollWidth > el.clientWidth + 2);
+    };
+    checkOverflow();
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(checkOverflow) : null;
+    observer?.observe(el);
+    window.addEventListener('resize', checkOverflow);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', checkOverflow);
+    };
+  }, [visibleCategories.length, activeCategory?.id, sectionMode]);
+
   const categorySubFilters = useMemo(() => {
     if (!activeCategory) return [];
     return subFilters.filter((sf) => sf.category_id === activeCategory.id);
@@ -96,6 +115,14 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
       : 'Categories'
     : settings.interface_texts?.categories_title || 'Categories';
 
+  useCategorySeo({
+    category: sectionMode ? null : activeCategory,
+    fallbackTitle: sectionHeading,
+    products: filteredProducts,
+    storeName: settings.store_name,
+    fallbackImage: settings.logo_url,
+  });
+
   const handleSelectCategory = (catSlug: string) => {
     setSelectedSubFilterId(null);
     setVisibleCount(12);
@@ -107,22 +134,24 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
   return (
     <PageShell>
-      {/* Full-Bleed Hero Banner / Slider + Green "للطلبات الخاصة" Button */}
-      <HeroBanner />
+      {/* Full-Bleed Hero Banner / Slider only on section pages (Poster / Puzzle), not individual category pages */}
+      {Boolean(sectionMode) && <HeroBanner />}
 
       {/* Categories Title + Bar where active category is a wide white-outlined pill */}
-      <section aria-label="Category browser" className="mt-4">
+      <section aria-label="Category browser" className={sectionMode ? 'mt-4' : 'mt-1'}>
         <h1 className="text-outline-blue text-[26px] sm:text-3xl leading-none mb-1.5">
           {sectionHeading}
         </h1>
 
         <div
-          className="relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-4 sm:py-3 backdrop-blur-sm"
+          className="relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm"
           style={{ backgroundColor: 'var(--color-pill-dark)' }}
         >
           <div
             ref={catScrollRef}
-            className="flex items-center gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar pr-5"
+            className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar ${
+              canScrollCats ? 'pr-5' : ''
+            }`}
           >
             {visibleCategories.map((cat) => {
               const isActive = !sectionMode && activeCategory?.id === cat.id;
@@ -136,8 +165,10 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
                   <motion.div
                     layout={!prefersReducedMotion}
                     transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-                    className={`h-[48px] sm:h-[60px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
-                      isActive ? 'w-[96px] sm:w-[126px]' : 'w-[48px] sm:w-[60px]'
+                    className={`h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
+                      isActive
+                        ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
+                        : 'w-[44px] sm:w-[66px] lg:w-[74px]'
                     }`}
                     style={{ backgroundColor: 'var(--color-blue-primary)' }}
                   >
@@ -153,7 +184,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
                       </span>
                     )}
                   </motion.div>
-                  <span className="mt-1 font-latin text-[10px] sm:text-xs text-white uppercase tracking-wide whitespace-nowrap">
+                  <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
                     {cat.name}
                   </span>
                 </button>
@@ -161,14 +192,16 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             })}
           </div>
 
-          <button
-            type="button"
-            aria-label="Scroll categories"
-            onClick={() => catScrollRef.current?.scrollBy({ left: 140, behavior: 'smooth' })}
-            className="absolute right-1.5 top-1/2 -translate-y-1/2 text-black/80 hover:text-white cursor-pointer"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
+          {canScrollCats && (
+            <button
+              type="button"
+              aria-label="Scroll categories"
+              onClick={() => catScrollRef.current?.scrollBy({ left: 140, behavior: 'smooth' })}
+              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-black/80 hover:text-white cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         {/* Sub-filters white pills row (Anime names etc.) */}

@@ -58,7 +58,7 @@ export default function HeroBanner() {
       aria-label="Featured showcase"
       onTouchStart={handleHeroTouchStart}
       onTouchEnd={handleHeroTouchEnd}
-      className="relative w-screen left-1/2 -translate-x-1/2 overflow-hidden bg-white aspect-[2/1] lg:aspect-auto lg:h-[420px] lg:max-h-[420px]"
+      className="relative w-screen left-1/2 -translate-x-1/2 overflow-hidden bg-white aspect-[2/1] lg:aspect-auto lg:h-[400px] xl:h-[460px]"
     >
       {activeHeroSlides.length > 0 ? (
         <motion.div
@@ -76,7 +76,7 @@ export default function HeroBanner() {
                   <img
                     src={slide.image_url}
                     alt={settings.store_name || 'MUGIWARA STORE'}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-cover object-center"
                   />
                 </Link>
               ) : (
@@ -93,31 +93,33 @@ export default function HeroBanner() {
         <div className="h-full w-full bg-white" />
       )}
 
-      {/* Slider dots */}
-      {activeHeroSlides.length > 1 && (
-        <div className="absolute bottom-[14px] left-[14px] flex items-center gap-1.5 z-10">
-          {activeHeroSlides.map((s, idx) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => setSlideIdx(idx)}
-              aria-label={`Slide ${idx + 1}`}
-              className={`h-2 rounded-full transition-all cursor-pointer ${
-                idx === slideIdx ? 'w-5 bg-[#00AEEF]' : 'w-2 bg-slate-300'
-              }`}
-            />
-          ))}
+      {/* Bottom Controls Container (aligned to main content column on desktop) */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-[14px] z-10 mx-auto flex w-full max-w-[1260px] items-end justify-between px-[14px] sm:px-5 lg:px-8">
+        {/* Slider dots */}
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          {activeHeroSlides.length > 1 &&
+            activeHeroSlides.map((s, idx) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => setSlideIdx(idx)}
+                aria-label={`Slide ${idx + 1}`}
+                className={`h-2 rounded-full transition-all cursor-pointer ${
+                  idx === slideIdx ? 'w-5 bg-[#00AEEF]' : 'w-2 bg-slate-300'
+                }`}
+              />
+            ))}
         </div>
-      )}
 
-      {/* Green "للطلبات الخاصة" Button at bottom-right */}
-      <Link
-        to={settings.green_button?.link || '/custom-order'}
-        className="absolute bottom-[14px] right-[14px] z-10 min-h-[44px] flex items-center justify-center rounded-full px-5 sm:px-7 py-2 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-95 transition-all"
-        style={{ backgroundColor: 'var(--color-green-accent)' }}
-      >
-        {settings.green_button?.text || 'للطلبات الخاصة'}
-      </Link>
+        {/* Green "للطلبات الخاصة" Button at bottom-right */}
+        <Link
+          to={settings.green_button?.link || '/custom-order'}
+          className="pointer-events-auto min-h-[44px] flex items-center justify-center rounded-full px-5 sm:px-7 py-2 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-95 transition-all"
+          style={{ backgroundColor: 'var(--color-green-accent)' }}
+        >
+          {settings.green_button?.text || 'للطلبات الخاصة'}
+        </Link>
+      </div>
     </section>
   );
 }

@@ -11,6 +11,7 @@ import { useStore } from '../context/StoreContext';
 import { useCart } from '../context/CartContext';
 import { trackProductEvent } from '../services/products';
 import { SafeRichText } from '../utils/safeRichText';
+import { useProductSeo } from '../lib/seo';
 import type { ProductColor } from '../types/store';
 
 export default function ProductDetailPage() {
@@ -75,6 +76,13 @@ export default function ProductDetailPage() {
     );
     return [...sameCat, ...others];
   }, [products, product]);
+
+  useProductSeo({
+    product,
+    storeName: settings.store_name,
+    currencyLabel: settings.currency_label,
+    fallbackImage: settings.logo_url,
+  });
 
   if (!product) {
     return (

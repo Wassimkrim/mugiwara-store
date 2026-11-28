@@ -55,7 +55,7 @@ export default function SplashLogo() {
           className="pointer-events-none fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#00AEEF]"
         >
           <motion.img
-            src={settings.logo_url || '/assets/aistudio/LOGO_1_22a15a12.webp'}
+            src={settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp'}
             alt={settings.store_name || 'MUGIWARA STORE'}
             initial={{ scale: 0.8, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}

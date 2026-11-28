@@ -164,8 +164,6 @@ export function applyDynamicTheme(settings: StoreSettings) {
   }
   styleEl.textContent = rules.join('\n');
 
-  const name = settings.store_name || 'MUGIWARA STORE';
-  document.title = `${name} | Mugs, Posters & Custom Orders`;
   const fav = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
   if (fav && settings.favicon_url) {
     fav.href = settings.favicon_url;

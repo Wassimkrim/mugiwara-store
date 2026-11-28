@@ -213,7 +213,7 @@ function AdminShellInner() {
         <form onSubmit={handleLogin} className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-xl border border-slate-200 space-y-4">
           <div className="flex flex-col items-center text-center">
             <img
-              src={settings.logo_url || '/assets/aistudio/LOGO_1_22a15a12.webp'}
+              src={settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp'}
               alt={settings.store_name}
               className="h-16 w-16 object-contain mb-2"
             />

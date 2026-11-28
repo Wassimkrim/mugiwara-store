@@ -1,6 +1,7 @@
 import PageShell from '../components/PageShell';
 import BottomFooterBar from '../components/BottomFooterBar';
 import { useStore } from '../context/StoreContext';
+import { getCanonicalUrl, usePageSeo } from '../lib/seo';
 
 function containsArabic(text: string): boolean {
   return /[\u0600-\u06FF]/.test(text);
@@ -22,6 +23,21 @@ export default function About() {
 
   const isTitleArabic = containsArabic(title);
   const isBodyArabic = containsArabic(body) || hasArabic;
+
+  usePageSeo({
+    title: `About Us | ${storeName}`,
+    description: body,
+    image: settings.about_image || settings.logo_url,
+    imageAlt: title,
+    type: 'website',
+    siteName: storeName,
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@type': 'AboutPage',
+      name: `About ${storeName}`,
+      url: getCanonicalUrl(),
+    },
+  });
 
   return (
     <PageShell>

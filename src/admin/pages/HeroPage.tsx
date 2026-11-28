@@ -163,7 +163,7 @@ export default function HeroPage({
         <ImageUploader
           folder="hero"
           label="صورة البنر (Hero)"
-          ratioHint="يفضّل نسبة 2:1 (مثال: 1600×800 بكسل)"
+          ratioHint="الموصى به: 1920 × 700 أو 1600 × 600 بكسل (ضع العناصر في المنتصف)"
           value={form.image_url || ''}
           onChange={(image_url) => setForm({ ...form, image_url })}
         />

@@ -139,7 +139,13 @@ function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSetti
         if (typeof val === 'string') merged.facebook = val;
         break;
       case 'instagram':
-        if (typeof val === 'string') merged.instagram = val;
+        if (
+          typeof val === 'string' &&
+          val.trim() &&
+          !/^https?:\/\/(www\.)?instagram\.com\/?$/i.test(val.trim())
+        ) {
+          merged.instagram = val.trim();
+        }
         break;
       case 'tiktok':
         if (typeof val === 'string') merged.tiktok = val;
@@ -523,4 +529,21 @@ export async function uploadCustomDesignFile(file: File): Promise<string> {
   }
 
   return filePath;
+}
+
+export async function resolveCustomDesignShareUrl(path: string): Promise<string> {
+  if (!path || path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:')) {
+    return path;
+  }
+  if (!isSupabaseConfigured || !supabase) return path;
+
+  const { data: signedData, error: signedError } = await supabase.storage
+    .from('custom-designs')
+    .createSignedUrl(path, 60 * 60 * 24 * 7);
+  if (!signedError && signedData?.signedUrl) {
+    return signedData.signedUrl;
+  }
+
+  const { data: pubData } = supabase.storage.from('custom-designs').getPublicUrl(path);
+  return pubData?.publicUrl || path;
 }

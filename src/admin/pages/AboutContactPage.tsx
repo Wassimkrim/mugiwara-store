@@ -81,6 +81,7 @@ export default function AboutContactPage({ settings, onRefresh }: AboutContactPa
         <ImageUploader
           folder="about"
           label="صورة صفحة من نحن"
+          ratioHint="الموصى به: 1200 × 800 بكسل (أفقي أو مربع بجودة واضحة)"
           value={form.about_image}
           onChange={(about_image) => setForm({ ...form, about_image })}
         />

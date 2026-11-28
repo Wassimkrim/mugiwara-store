@@ -92,7 +92,7 @@ export default function ProductTypesPage({
         <ImageUploader
           folder="types"
           label="صورة البطاقة"
-          ratioHint="يفضّل 1:1"
+          ratioHint="الموصى به: 1000 × 1000 أو 1000 × 800 بكسل (المنتج في المنتصف)"
           value={form.image_url || ''}
           onChange={(image_url) => setForm({ ...form, image_url })}
         />

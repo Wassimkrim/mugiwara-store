@@ -307,7 +307,7 @@ export default function ProductFormModal({
               maxImages={6}
               folder="products"
               label="صور المنتج (حتى 6 صور — اسحب للترتيب)"
-              ratioHint="يفضّل نسبة 1:1 مربعة"
+              ratioHint="الموصى به: 1000 × 1000 بكسل (مربع 1:1، بحد أدنى 800 × 800)"
               values={form.images || []}
               onChange={(images) => setForm({ ...form, images })}
             />
@@ -470,6 +470,7 @@ export default function ProductFormModal({
                       <ImageUploader
                         folder="products"
                         label="صورة خاصة بهذا اللون (اختياري)"
+                        ratioHint="الموصى به: 1000 × 1000 بكسل (1:1)"
                         value={col.image || ''}
                         onChange={(url) => {
                           const next = [...(form.colors || [])];

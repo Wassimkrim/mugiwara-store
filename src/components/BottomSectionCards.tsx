@@ -17,10 +17,10 @@ export default function BottomSectionCards({ includeMugs = false }: BottomSectio
   return (
     <section
       aria-label="Store sections"
-      className={`mt-5 grid gap-3.5 sm:gap-5 ${
+      className={`mt-5 grid ${
         includeMugs
-          ? 'grid-cols-1 lg:grid-cols-4'
-          : 'grid-cols-1 lg:grid-cols-3'
+          ? 'grid-cols-1 sm:grid-cols-2 gap-4 sm:gap-5 lg:gap-6'
+          : 'grid-cols-1 md:grid-cols-3 gap-3.5 sm:gap-5'
       }`}
     >
       {visibleSections.map((sec, idx) => {
@@ -37,10 +37,16 @@ export default function BottomSectionCards({ includeMugs = false }: BottomSectio
         >
           <Link
             to={targetLink}
-            className="block rounded-[24px] bg-white p-3 border border-white shadow-[0_4px_16px_rgba(0,110,160,0.1)] hover:shadow-[0_10px_26px_rgba(0,110,160,0.18)] transition-shadow focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
+            className={`block rounded-[24px] bg-white border border-white shadow-[0_4px_16px_rgba(0,110,160,0.1)] hover:shadow-[0_10px_26px_rgba(0,110,160,0.18)] transition-shadow focus-visible:outline-2 focus-visible:outline-[#00AEEF] ${
+              includeMugs ? 'p-3 lg:p-3.5' : 'p-3'
+            }`}
           >
             {/* Large image area (black rectangle placeholder when no image uploaded) */}
-            <div className="w-full overflow-hidden rounded-[16px] bg-black aspect-[16/8.2]">
+            <div
+              className={`w-full overflow-hidden rounded-[16px] bg-black ${
+                includeMugs ? 'aspect-[16/8.2] sm:aspect-[16/9]' : 'aspect-[16/8.2]'
+              }`}
+            >
               {sec.image_url ? (
                 <img
                   src={sec.image_url}
@@ -57,14 +63,22 @@ export default function BottomSectionCards({ includeMugs = false }: BottomSectio
             {/* Bottom Title Row: English Left, Arabic Right in dark teal #1B5870 */}
             <div className="mt-2.5 px-1 flex items-center justify-between gap-2">
               <span
-                className="font-latin text-xl sm:text-2xl uppercase tracking-tight leading-none"
+                className={`font-latin uppercase tracking-tight leading-none ${
+                  includeMugs
+                    ? 'text-xl sm:text-2xl lg:text-[26px]'
+                    : 'text-xl md:text-base lg:text-lg xl:text-xl'
+                }`}
                 style={{ color: 'var(--color-section-teal)' }}
               >
                 {sec.title_en}
               </span>
               <span
                 dir="rtl"
-                className="font-arabic text-lg sm:text-xl leading-tight text-right max-w-[115px]"
+                className={`font-arabic leading-tight text-right shrink-0 ${
+                  includeMugs
+                    ? 'text-lg sm:text-xl lg:text-2xl'
+                    : 'text-lg md:text-sm lg:text-base xl:text-lg'
+                }`}
                 style={{ color: 'var(--color-section-teal)' }}
               >
                 {sec.title_ar}

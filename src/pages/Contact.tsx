@@ -3,6 +3,7 @@ import { Phone, MessageCircle, MapPin, Clock, Share2 } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import BottomFooterBar from '../components/BottomFooterBar';
 import { useStore } from '../context/StoreContext';
+import { getCanonicalUrl, usePageSeo } from '../lib/seo';
 
 interface ContactCardItem {
   id: string;
@@ -20,6 +21,21 @@ export default function Contact() {
   const storeName = settings.store_name || 'MUGIWARA STORE';
   const waClean = (settings.whatsapp || '').replace(/\D/g, '');
   const waMessage = encodeURIComponent(`مرحباً ${storeName}، أريد الاستفسار عن ...`);
+
+  usePageSeo({
+    title: `Contact Us | ${storeName}`,
+    description: `Contact ${storeName} via WhatsApp, phone, or social channels for orders, custom designs, and delivery support across Algeria.`,
+    image: settings.logo_url,
+    imageAlt: `Contact ${storeName}`,
+    type: 'website',
+    siteName: storeName,
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@type': 'ContactPage',
+      name: `Contact ${storeName}`,
+      url: getCanonicalUrl(),
+    },
+  });
 
   const cards: ContactCardItem[] = [];
 
@@ -61,18 +77,19 @@ export default function Contact() {
     });
   }
 
-  if (settings.instagram?.trim()) {
-    cards.push({
-      id: 'instagram',
-      labelAr: 'إنستغرام',
-      labelEn: 'INSTAGRAM',
-      value: settings.instagram.trim(),
-      href: settings.instagram.trim(),
-      external: true,
-      icon: Share2,
-      isLatinValue: true,
-    });
-  }
+  const igHref = settings.instagram?.trim() || 'https://www.instagram.com/mug.iwara_store/';
+  const igMatch = igHref.match(/instagram\.com\/([^/?#]+)/i);
+  const igDisplay = igMatch?.[1] ? `@${igMatch[1]}` : igHref;
+  cards.push({
+    id: 'instagram',
+    labelAr: 'إنستغرام المتجر',
+    labelEn: 'INSTAGRAM',
+    value: igDisplay,
+    href: igHref,
+    external: true,
+    icon: Share2,
+    isLatinValue: true,
+  });
 
   if (settings.tiktok?.trim()) {
     cards.push({

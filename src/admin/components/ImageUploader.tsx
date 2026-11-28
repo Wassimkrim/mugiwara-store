@@ -130,7 +130,7 @@ export default function ImageUploader(props: ImageUploaderProps) {
             </label>
           )}
           {props.ratioHint && (
-            <span className="font-arabic text-[11px] text-slate-400">
+            <span className="font-arabic text-[11px] font-medium text-[#1B5870] bg-[#EBF7FD] border border-[#8ED8F8]/70 rounded-lg px-2 py-0.5">
               {props.ratioHint}
             </span>
           )}

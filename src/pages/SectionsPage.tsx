@@ -2,9 +2,33 @@ import PageShell from '../components/PageShell';
 import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
 import { useStore } from '../context/StoreContext';
+import { getCanonicalUrl, resolveAbsoluteUrl, usePageSeo } from '../lib/seo';
 
 export default function SectionsPage() {
-  const { sectionsError } = useStore();
+  const { settings, sectionsError } = useStore();
+  const storeName = settings.store_name || 'MUGIWARA STORE';
+  const description =
+    'Shop custom printed mugs, magic mugs, anime posters, and infinite puzzle frames in Algeria with fast 58-wilaya delivery.';
+
+  usePageSeo({
+    title: `${storeName} | Mugs, Posters & Custom Orders`,
+    description,
+    image: settings.logo_url,
+    imageAlt: storeName,
+    type: 'website',
+    siteName: storeName,
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@type': 'Store',
+      name: storeName,
+      description,
+      url: getCanonicalUrl(),
+      image: resolveAbsoluteUrl(settings.logo_url),
+      sameAs: [settings.instagram || 'https://www.instagram.com/mug.iwara_store/'],
+      currenciesAccepted: 'DZD',
+      areaServed: 'DZ',
+    },
+  });
 
   return (
     <PageShell centerLogo={true}>
@@ -16,10 +40,12 @@ export default function SectionsPage() {
           Supabase sections error ({sectionsError})
         </div>
       )}
-      <div className="mt-2">
+      <div className="mt-2 lg:mt-4 mx-auto w-full lg:max-w-[1080px]">
         <BottomSectionCards includeMugs={true} />
       </div>
-      <BottomFooterBar />
+      <div className="mx-auto w-full lg:max-w-[1080px]">
+        <BottomFooterBar />
+      </div>
     </PageShell>
   );
 }

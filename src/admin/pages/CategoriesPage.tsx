@@ -168,7 +168,7 @@ export default function CategoriesPage({
         <ImageUploader
           folder="categories"
           label="صورة الدائرة"
-          ratioHint="يفضّل 1:1"
+          ratioHint="الموصى به: 512 × 512 بكسل (مربع داخل إطار دائري 1:1)"
           value={form.image_url || ''}
           onChange={(image_url) => setForm({ ...form, image_url })}
         />

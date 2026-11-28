@@ -50,8 +50,8 @@ export const DEFAULT_STORE_COLORS = {
 
 export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   store_name: 'MUGIWARA STORE',
-  logo_url: '/assets/aistudio/LOGO_1_22a15a12.webp',
-  favicon_url: '/assets/aistudio/LOGO_1_22a15a12.webp',
+  logo_url: '/assets/aistudio/LOGO_4_7ac904b3.webp',
+  favicon_url: '/assets/aistudio/LOGO_4_7ac904b3.webp',
   bg1_url: '/assets/aistudio/BACKGROUND_9x16_part_1_93d9a2b9.jpg',
   bg2_url: '/assets/aistudio/BACKGROUND_9x16_part_1_93d9a2b9.jpg',
   colors: { ...DEFAULT_STORE_COLORS },
@@ -60,9 +60,9 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   phone: '0550000000',
   whatsapp: '213550000000',
   facebook: 'https://facebook.com',
-  instagram: 'https://instagram.com',
+  instagram: 'https://www.instagram.com/mug.iwara_store/',
   tiktok: 'https://tiktok.com',
-  address: 'الجزائر العاصمة — توصيل لجميع الولايات 58',
+  address: 'Alger — توصيل لجميع الولايات 58',
   working_hours: 'السبت - الخميس: 09:00 - 19:00',
   about_title: 'MUGIWARA STORE',
   about_title_ar: 'من نحن',

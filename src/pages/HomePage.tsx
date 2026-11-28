@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import PageShell from '../components/PageShell';
@@ -10,6 +10,7 @@ import ProductGridSkeleton from '../components/ProductSkeleton';
 import HeroBanner from '../components/HeroBanner';
 import { useStore } from '../context/StoreContext';
 import { getTrendingProducts } from '../services/products';
+import { getCanonicalUrl, resolveAbsoluteUrl, usePageSeo } from '../lib/seo';
 import type { Product } from '../types/store';
 
 export default function HomePage() {
@@ -24,9 +25,23 @@ export default function HomePage() {
 
   const [promoIdx, setPromoIdx] = useState(0);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
-  const [visibleCount, setVisibleCount] = useState(14);
+  const [visibleCount, setVisibleCount] = useState(15);
   const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
+  const productsSectionRef = useRef<HTMLElement | null>(null);
+
+  const handleSelectProductType = (typeId: string) => {
+    setSelectedTypeId(typeId);
+    setVisibleCount(15);
+    window.requestAnimationFrame(() => {
+      window.setTimeout(() => {
+        productsSectionRef.current?.scrollIntoView({
+          behavior: prefersReducedMotion ? 'auto' : 'smooth',
+          block: 'start',
+        });
+      }, 60);
+    });
+  };
 
   const trendingLimit = settings.trending_config?.limit || 15;
 
@@ -116,6 +131,33 @@ export default function HomePage() {
       ? activePromoMessages[promoIdx % activePromoMessages.length]
       : null;
 
+  const storeName = settings.store_name || 'MUGIWARA STORE';
+  const mugsSeoDescription = `Explore printed mugs, magic mugs, and 2-phase magic mugs across Anime, Series, Gaming, and Comics at ${storeName}. Delivery to 58 Algerian wilayas.`;
+  usePageSeo({
+    title: `Mugs & Magic Mugs | ${storeName}`,
+    description: mugsSeoDescription,
+    image: visibleProducts[0]?.images?.[0] || settings.logo_url,
+    imageAlt: `Mugs Collection - ${storeName}`,
+    type: 'website',
+    siteName: storeName,
+    structuredData: {
+      '@context': 'https://schema.org',
+      '@type': 'CollectionPage',
+      name: `Mugs Collection | ${storeName}`,
+      description: mugsSeoDescription,
+      url: getCanonicalUrl(),
+      mainEntity: {
+        '@type': 'ItemList',
+        itemListElement: visibleProducts.slice(0, 10).map((item, idx) => ({
+          '@type': 'ListItem',
+          position: idx + 1,
+          url: resolveAbsoluteUrl(`/product/${item.id}`),
+          name: item.name,
+        })),
+      },
+    },
+  });
+
   return (
     <PageShell>
       {/* Full-Bleed Hero Banner / Slider + Green "للطلبات الخاصة" Button */}
@@ -144,7 +186,7 @@ export default function HomePage() {
                   className="flex flex-col items-center group focus-visible:outline-2 focus-visible:outline-white rounded-xl p-0.5"
                 >
                   <div
-                    className="h-[50px] w-[50px] sm:h-[66px] sm:w-[66px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm"
+                    className="h-[50px] w-[50px] sm:h-[66px] sm:w-[66px] lg:h-[74px] lg:w-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm"
                     style={{ backgroundColor: 'var(--color-blue-primary)' }}
                   >
                     {cat.image_url ? (
@@ -161,7 +203,7 @@ export default function HomePage() {
                       </span>
                     )}
                   </div>
-                  <span className="mt-1 font-latin text-[10px] sm:text-xs text-white uppercase tracking-wide whitespace-nowrap">
+                  <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
                     {cat.name}
                   </span>
                 </Link>
@@ -188,7 +230,7 @@ export default function HomePage() {
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:gap-6">
           {mugsProductTypes.map((pt) => {
             const isSelected = selectedTypeId === pt.id;
             return (
@@ -196,16 +238,14 @@ export default function HomePage() {
                 key={pt.id}
                 type="button"
                 whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
-                onClick={() =>
-                  setSelectedTypeId((prev) => (prev === pt.id ? null : pt.id))
-                }
-                className={`text-left rounded-[16px] sm:rounded-[20px] bg-white p-1.5 sm:p-2.5 border-2 transition-all shadow-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-[#00AEEF] ${
+                onClick={() => handleSelectProductType(pt.id)}
+                className={`text-left rounded-[16px] sm:rounded-[20px] bg-white p-1.5 sm:p-2.5 lg:p-3.5 border-2 transition-all shadow-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-[#00AEEF] ${
                   isSelected
                     ? 'border-[#00AEEF] ring-2 ring-[#00AEEF]/30'
                     : 'border-white hover:border-[#8ED8F8]'
                 }`}
               >
-                <div className="aspect-square w-full overflow-hidden rounded-[11px] sm:rounded-[14px] bg-black">
+                <div className="aspect-square lg:aspect-[5/4] w-full overflow-hidden rounded-[11px] sm:rounded-[14px] bg-black">
                   {pt.image_url ? (
                     <img
                       src={pt.image_url}
@@ -218,7 +258,7 @@ export default function HomePage() {
                     <div className="h-full w-full bg-black" aria-hidden="true" />
                   )}
                 </div>
-                <p className="mt-1.5 px-0.5 font-latin text-[9.5px] sm:text-xs text-black uppercase leading-tight truncate">
+                <p className="mt-1.5 lg:mt-2 px-0.5 font-latin text-[9.5px] sm:text-xs lg:text-sm text-black uppercase leading-tight truncate">
                   {pt.name}
                 </p>
               </motion.button>
@@ -240,22 +280,50 @@ export default function HomePage() {
         </div>
       )}
 
-      {/* TRENDING Title + 3-col (mobile) / 5-col (desktop) Product Grid (hidden when empty) */}
-      {(loading || trendingLoading || trendingOrFilteredProducts.length > 0) && (
-        <section aria-label="Trending products" className="mt-4">
-          <h2
-            className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
-            style={{ color: 'var(--color-red-accent)' }}
-          >
-            {selectedTypeId
-              ? productTypes.find((p) => p.id === selectedTypeId)?.name || 'PRODUCTS'
-              : settings.interface_texts?.trending_title || 'TRENDING'}
-          </h2>
+      {/* TRENDING Title + 2-col (mobile) / 5-col (desktop) Product Grid */}
+      {(loading || trendingLoading || Boolean(selectedTypeId) || trendingOrFilteredProducts.length > 0) && (
+        <section
+          ref={productsSectionRef}
+          aria-label="Trending products"
+          className="mt-4 scroll-mt-20"
+        >
+          <div className="flex items-center justify-between gap-2 mb-2">
+            <h2
+              className="font-latin text-2xl sm:text-3xl uppercase tracking-tight"
+              style={{ color: 'var(--color-red-accent)' }}
+            >
+              {selectedTypeId
+                ? productTypes.find((p) => p.id === selectedTypeId)?.name || 'PRODUCTS'
+                : settings.interface_texts?.trending_title || 'TRENDING'}
+            </h2>
+            {selectedTypeId && (
+              <button
+                type="button"
+                onClick={() => setSelectedTypeId(null)}
+                className="font-arabic text-xs text-white bg-[#006EA0]/70 px-3 py-1 rounded-full hover:bg-[#006EA0] cursor-pointer"
+              >
+                عرض الكل
+              </button>
+            )}
+          </div>
 
           {loading || trendingLoading ? (
             <ProductGridSkeleton count={6} />
+          ) : visibleProducts.length === 0 ? (
+            <div dir="rtl" className="rounded-2xl bg-white/90 p-6 text-center shadow-xs">
+              <p className="font-arabic text-sm sm:text-base text-slate-600">
+                لا توجد منتجات في هذا النوع حالياً
+              </p>
+              <button
+                type="button"
+                onClick={() => setSelectedTypeId(null)}
+                className="mt-3 rounded-full bg-[#00AEEF] px-5 py-1.5 font-arabic text-xs sm:text-sm text-white hover:brightness-105 cursor-pointer"
+              >
+                عرض جميع المنتجات
+              </button>
+            </div>
           ) : (
-            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5 lg:gap-4">
               {visibleProducts.map((product, index) => (
                 <ProductCard key={product.id} product={product} index={index} />
               ))}
@@ -264,7 +332,7 @@ export default function HomePage() {
 
           <LoadMorePill
             visible={hasMore}
-            onClick={() => setVisibleCount((c) => c + 14)}
+            onClick={() => setVisibleCount((c) => c + 15)}
           />
         </section>
       )}

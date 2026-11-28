@@ -76,7 +76,7 @@ function PageShellFrame({
 
   const bg1 = settings.bg1_url || '/assets/aistudio/BACKGROUND_9x16_part_1_93d9a2b9.jpg';
   const bg2 = settings.bg2_url || bg1;
-  const logoUrl = settings.logo_url || '/assets/aistudio/LOGO_1_22a15a12.webp';
+  const logoUrl = settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp';
   const storeName = settings.store_name || 'MUGIWARA STORE';
 
   const navItems = [

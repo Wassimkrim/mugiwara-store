@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Copy, FolderOpen, RefreshCw, Search, Trash2 } from 'lucide-react';
+import { Check, Copy, FolderOpen, Info, RefreshCw, Search, Trash2 } from 'lucide-react';
 import ConfirmDialog from '../components/ConfirmDialog';
 import ImageUploader from '../components/ImageUploader';
 import { useAdminToast } from '../components/Toast';
@@ -8,6 +8,76 @@ import {
   listSiteImages,
   type SiteImageFile,
 } from '../../services/adminService';
+
+const IMAGE_DIMENSIONS_GUIDE = [
+  {
+    folder: 'hero',
+    title: 'البانر الرئيسي (Hero Slides)',
+    dimensions: '1920 × 700 أو 1600 × 600 px',
+    ratio: 'عرض كامل (2:1 / ~3:1)',
+    note: 'ضع النصوص والعناصر المهمة في منتصف الصورة.',
+  },
+  {
+    folder: 'sections',
+    title: 'بطاقات الأقسام الأربعة',
+    dimensions: '1280 × 720 px',
+    ratio: 'أفقي 16:9',
+    note: 'مناسبة لبطاقات الصفحة الرئيسية وأسفل الصفحات.',
+  },
+  {
+    folder: 'products',
+    title: 'صور المنتجات والألوان',
+    dimensions: '1000 × 1000 px',
+    ratio: 'مربع 1:1 (أدنى 800 × 800)',
+    note: 'تُستخدم في البطاقات ومعرض صفحة المنتج والمصغرات.',
+  },
+  {
+    folder: 'types',
+    title: 'أنواع المنتجات (Mug / Magic)',
+    dimensions: '1000 × 1000 أو 1000 × 800 px',
+    ratio: '1:1 على الهاتف و5:4 على الكمبيوتر',
+    note: 'اترك هامشاً بسيطاً فوق وأسفل الكوب.',
+  },
+  {
+    folder: 'categories',
+    title: 'أيقونات التصنيفات الدائرية',
+    dimensions: '512 × 512 px',
+    ratio: 'مربع داخل دائرة 1:1',
+    note: 'اترك فراغاً صغيراً في الأطراف لأن الإطار دائري.',
+  },
+  {
+    folder: 'branding',
+    title: 'شعار المتجر (Logo) والـ Favicon',
+    dimensions: '512 × 512 px / 128 × 128 px',
+    ratio: 'مربع 1:1 (PNG / WebP شفاف)',
+    note: 'الشعار بخلفية شفافة للهيدر وشاشة البداية.',
+  },
+  {
+    folder: 'backgrounds',
+    title: 'صور الخلفية المتموجة (BG1 / BG2)',
+    dimensions: '1080 × 1920 px',
+    ratio: 'عمودي 9:16',
+    note: 'للمحافظة على نفس تموج الخلفية الأصلية.',
+  },
+  {
+    folder: 'about',
+    title: 'صورة صفحة من نحن (About)',
+    dimensions: '1200 × 800 px',
+    ratio: 'أفقي 3:2 أو مربع',
+    note: 'تظهر في صفحة من نحن.',
+  },
+];
+
+const FOLDER_HINTS: Record<string, string> = {
+  products: 'الموصى به: 1000 × 1000 بكسل (مربع 1:1)',
+  categories: 'الموصى به: 512 × 512 بكسل (إطار دائري 1:1)',
+  sections: 'الموصى به: 1280 × 720 بكسل (أفقي 16:9)',
+  hero: 'الموصى به: 1920 × 700 أو 1600 × 600 بكسل',
+  types: 'الموصى به: 1000 × 1000 أو 1000 × 800 بكسل',
+  branding: 'الموصى به: 512 × 512 بكسل (PNG / WebP شفاف)',
+  backgrounds: 'الموصى به: 1080 × 1920 بكسل (عمودي 9:16)',
+  about: 'الموصى به: 1200 × 800 بكسل',
+};
 
 export default function MediaLibraryPage() {
   const { showToast } = useAdminToast();
@@ -95,11 +165,54 @@ export default function MediaLibraryPage() {
 
         <ImageUploader
           folder={folder}
+          label="رفع صورة جديدة"
+          ratioHint={FOLDER_HINTS[folder] || 'WebP / PNG / JPG بجودة عالية وحجم أقل من 500 KB'}
           value=""
           onChange={() => {
             load();
           }}
         />
+      </div>
+
+      {/* Recommended Image Dimensions Guide */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h3 className="font-arabic text-sm font-bold text-[#1B5870] flex items-center gap-1.5">
+            <Info className="h-4 w-4 text-[#00AEEF]" />
+            <span>دليل أبعاد الصور الموصى بها في الموقع</span>
+          </h3>
+          <span className="font-arabic text-[11px] text-slate-500">
+            يفضّل WebP أو PNG شفاف للشعار • الحجم أقل من 500 KB
+          </span>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+          {IMAGE_DIMENSIONS_GUIDE.map((item) => (
+            <div
+              key={item.folder}
+              className={`rounded-xl border p-3 transition ${
+                folder === item.folder
+                  ? 'border-[#00AEEF] bg-[#EBF7FD]/70'
+                  : 'border-slate-200 bg-slate-50/70'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-arabic text-xs font-bold text-[#1B5870]">
+                  {item.title}
+                </span>
+                <span
+                  dir="ltr"
+                  className="font-latin text-[11px] font-bold text-[#00AEEF] bg-white border border-[#8ED8F8] rounded-md px-2 py-0.5"
+                >
+                  {item.dimensions}
+                </span>
+              </div>
+              <p className="mt-1 font-arabic text-[11px] text-slate-600">
+                <span className="font-bold text-slate-700">{item.ratio}</span> — {item.note}
+              </p>
+            </div>
+          ))}
+        </div>
       </div>
 
       {/* Search */}

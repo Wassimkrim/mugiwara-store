@@ -1,8 +1,9 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { CartProvider } from './context/CartContext';
+import { applyPageSeo } from './lib/seo';
 import SplashLogo from './components/SplashLogo';
 import PageShell from './components/PageShell';
 import { PageTransition } from './components/motion';
@@ -32,6 +33,19 @@ function StorefrontRoutes() {
     scrollToTopInstant();
   }, []);
 
+  useEffect(() => {
+    if (isAdminRoute) {
+      const storeName = settings.store_name || 'MUGIWARA STORE';
+      applyPageSeo({
+        title: `Admin | ${storeName}`,
+        description: `${storeName} administration dashboard.`,
+        robots: 'noindex, nofollow',
+        siteName: storeName,
+        structuredData: null,
+      });
+    }
+  }, [isAdminRoute, settings.store_name]);
+
   if (settings.maintenance_mode && !isAdminRoute) {
     return (
       <div
@@ -39,7 +53,7 @@ function StorefrontRoutes() {
         className="min-h-screen flex flex-col items-center justify-center bg-[#C8EAF9] p-6 text-center"
       >
         <img
-          src={settings.logo_url || '/assets/aistudio/LOGO_1_22a15a12.webp'}
+          src={settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp'}
           alt={settings.store_name}
           className="h-24 w-24 object-contain mb-4"
         />

@@ -108,7 +108,7 @@ export default function SectionsPage({ sections, onRefresh }: SectionsPageProps)
         <ImageUploader
           folder="sections"
           label="صورة بطاقة القسم"
-          ratioHint="نسبة أفقية عريضة 16:7"
+          ratioHint="الموصى به: 1280 × 720 بكسل (نسبة أفقية 16:9)"
           value={form.image_url || ''}
           onChange={(image_url) => setForm({ ...form, image_url })}
         />
