@@ -34,7 +34,7 @@
     />
     <meta name="twitter:image" content="/assets/aistudio/LOGO_4_7ac904b3.webp" />
 
-    <!-- Structured Data (dynamically updated on product & category routes) -->
+    <!-- Structured Data -->
     <script id="structured-data" type="application/ld+json">
       {
         "@context": "https://schema.org",
@@ -48,19 +48,29 @@
     </script>
 
     <link rel="icon" type="image/webp" href="/assets/aistudio/LOGO_4_7ac904b3.webp" />
-    <link rel="preload" as="image" href="/assets/aistudio/LOGO_4_7ac904b3.webp" />
+    <link rel="preload" as="image" href="/assets/aistudio/LOGO_4_7ac904b3.webp" fetchpriority="high" />
+
+    <!-- Asynchronous Google Fonts to prevent render blocking -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Barlow:wght@800&family=Cairo:wght@400;600;700&display=swap"
       rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Barlow:wght@800&family=Cairo:wght@400;600;700&display=swap"
+      media="print"
+      onload="this.media='all'"
     />
+    <noscript>
+      <link
+        rel="stylesheet"
+        href="https://fonts.googleapis.com/css2?family=Barlow:wght@800&family=Cairo:wght@400;600;700&display=swap"
+      />
+    </noscript>
   </head>
   <body>
     <div id="root">
-      <div id="native-splash" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background-color:#00AEEF;transition:opacity 0.3s ease;">
-        <img src="/assets/aistudio/LOGO_4_7ac904b3.webp" alt="MUGIWARA STORE" style="width:112px;height:112px;object-fit:contain;filter:drop-shadow(0 10px 15px rgba(0,0,0,0.2));" />
-        <p style="margin-top:12px;font-family:'Barlow',sans-serif;font-size:20px;letter-spacing:1px;color:#ffffff;font-weight:800;">MUGIWARA STORE</p>
+      <div id="native-splash" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background-color:#00AEEF;transition:opacity 0.25s ease;">
+        <img src="/assets/aistudio/LOGO_4_7ac904b3.webp" alt="MUGIWARA STORE" fetchpriority="high" style="width:112px;height:112px;object-fit:contain;" />
+        <p style="margin-top:12px;font-family:sans-serif;font-size:20px;letter-spacing:1px;color:#ffffff;font-weight:800;">MUGIWARA STORE</p>
       </div>
     </div>
     <script type="module" src="/src/main.tsx"></script>
