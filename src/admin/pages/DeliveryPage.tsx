@@ -9,14 +9,14 @@ interface DeliveryPageProps {
   onRefresh: () => Promise<void>;
 }
 
-const SOUTH_CODES = new Set(['01', '03', '07', '08', '11', '30', '32', '33', '37', '39', '45', '47', '49', '50', '51', '52', '53', '54', '55', '56', '57', '58']);
-const PLATEAU_CODES = new Set(['04', '05', '12', '14', '17', '19', '20', '26', '28', '34', '38', '40', '41', '43', '46']);
+const SOUTH_CODES = new Set([1, 3, 7, 8, 11, 30, 32, 33, 37, 39, 45, 47, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58]);
+const PLATEAU_CODES = new Set([4, 5, 12, 14, 17, 19, 20, 26, 28, 34, 38, 40, 41, 43, 46]);
 
 export default function DeliveryPage({ rates, onRefresh }: DeliveryPageProps) {
   const { showToast } = useAdminToast();
   const csvRef = useRef<HTMLInputElement | null>(null);
   const [search, setSearch] = useState('');
-  const [selected, setSelected] = useState<string[]>([]);
+  const [selected, setSelected] = useState<number[]>([]);
   const [bulkHome, setBulkHome] = useState(600);
   const [bulkDesk, setBulkDesk] = useState(400);
   const [busy, setBusy] = useState(false);
@@ -24,17 +24,17 @@ export default function DeliveryPage({ rates, onRefresh }: DeliveryPageProps) {
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return rates;
-    return rates.filter((r) => r.wilaya_name.toLowerCase().includes(q) || r.wilaya_code.includes(q));
+    return rates.filter((r) => r.wilaya_name.toLowerCase().includes(q) || String(r.wilaya_code).includes(q));
   }, [rates, search]);
 
   const selectRegion = (region: 'north' | 'plateau' | 'south' | 'all' | 'none') => {
     if (region === 'none') return setSelected([]);
     if (region === 'all') return setSelected(rates.map((r) => r.wilaya_code));
-    if (region === 'south') return setSelected(rates.filter((r) => SOUTH_CODES.has(r.wilaya_code)).map((r) => r.wilaya_code));
-    if (region === 'plateau') return setSelected(rates.filter((r) => PLATEAU_CODES.has(r.wilaya_code)).map((r) => r.wilaya_code));
+    if (region === 'south') return setSelected(rates.filter((r) => SOUTH_CODES.has(Number(r.wilaya_code))).map((r) => r.wilaya_code));
+    if (region === 'plateau') return setSelected(rates.filter((r) => PLATEAU_CODES.has(Number(r.wilaya_code))).map((r) => r.wilaya_code));
     setSelected(
       rates
-        .filter((r) => !SOUTH_CODES.has(r.wilaya_code) && !PLATEAU_CODES.has(r.wilaya_code))
+        .filter((r) => !SOUTH_CODES.has(Number(r.wilaya_code)) && !PLATEAU_CODES.has(Number(r.wilaya_code)))
         .map((r) => r.wilaya_code)
     );
   };
@@ -82,8 +82,8 @@ export default function DeliveryPage({ rates, onRefresh }: DeliveryPageProps) {
       for (const line of lines) {
         const parts = line.split(',');
         if (parts.length < 4) continue;
-        const code = parts[0].trim().padStart(2, '0');
-        const existing = rates.find((r) => r.wilaya_code === code);
+        const code = Number(parts[0].trim());
+        const existing = rates.find((r) => Number(r.wilaya_code) === code);
         if (!existing) continue;
         const home = Number(parts[parts.length - 3]);
         const desk = Number(parts[parts.length - 2]);
@@ -179,7 +179,7 @@ export default function DeliveryPage({ rates, onRefresh }: DeliveryPageProps) {
                       )
                     }
                   />
-                  <span>{r.wilaya_name}</span>
+                  <span>{r.wilaya_code} - {r.wilaya_name}</span>
                 </label>
                 <input
                   type="checkbox"

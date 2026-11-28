@@ -1,23 +1,49 @@
 import { useEffect, useState } from 'react';
-import { motion, AnimatePresence, useReducedMotion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import { useStore } from '../context/StoreContext';
+import {
+  MOTION_DURATIONS,
+  MOTION_SPRINGS,
+  useAppReducedMotion,
+} from '../lib/motion';
+
+const SPLASH_SESSION_KEY = 'mgw_splash_seen';
 
 export default function SplashLogo() {
   const { settings } = useStore();
-  const prefersReducedMotion = useReducedMotion();
+  const reduced = useAppReducedMotion();
   const [show, setShow] = useState(() => {
     if (typeof window === 'undefined') return false;
-    return !sessionStorage.getItem('mgw_splash_seen');
+    try {
+      return !sessionStorage.getItem(SPLASH_SESSION_KEY);
+    } catch {
+      return false;
+    }
   });
 
   useEffect(() => {
+    if (reduced) {
+      if (show) {
+        try {
+          sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+        } catch {
+          // ignore storage errors
+        }
+        setShow(false);
+      }
+      return;
+    }
     if (!show) return;
-    sessionStorage.setItem('mgw_splash_seen', '1');
-    const timer = window.setTimeout(() => setShow(false), 680);
+    try {
+      sessionStorage.setItem(SPLASH_SESSION_KEY, '1');
+    } catch {
+      // ignore storage errors
+    }
+    const timer = window.setTimeout(() => setShow(false), MOTION_DURATIONS.splashHoldMs);
     return () => window.clearTimeout(timer);
-  }, [show]);
+  }, [show, reduced]);
 
-  if (prefersReducedMotion) return null;
+  if (reduced) return null;
 
   return (
     <AnimatePresence>
@@ -25,21 +51,21 @@ export default function SplashLogo() {
         <motion.div
           initial={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.3 }}
-          className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#00AEEF]"
+          transition={{ duration: MOTION_DURATIONS.splashExit }}
+          className="pointer-events-none fixed inset-0 z-[100] flex flex-col items-center justify-center bg-[#00AEEF]"
         >
           <motion.img
             src={settings.logo_url || '/assets/aistudio/LOGO_1_22a15a12.webp'}
             alt={settings.store_name || 'MUGIWARA STORE'}
-            initial={{ scale: 0.72, rotate: -8 }}
-            animate={{ scale: 1, rotate: 0 }}
-            transition={{ type: 'spring', stiffness: 260, damping: 18 }}
+            initial={{ scale: 0.8, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={MOTION_SPRINGS.bounce}
             className="h-28 w-28 object-contain drop-shadow-xl"
           />
           <motion.p
-            initial={{ opacity: 0, y: 6 }}
+            initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 0.15 }}
+            transition={{ duration: MOTION_DURATIONS.fast, delay: 0.12 }}
             className="mt-3 font-latin text-xl tracking-wider text-white"
           >
             {settings.store_name || 'MUGIWARA STORE'}

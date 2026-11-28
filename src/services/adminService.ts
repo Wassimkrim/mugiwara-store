@@ -1,8 +1,8 @@
 import { supabase } from '../lib/supabase';
+import { fetchAllDeliveryRates, upsertDeliveryRate } from './delivery';
 import {
   DEFAULT_STORE_SETTINGS,
   DEMO_CATEGORIES,
-  DEMO_DELIVERY_RATES,
   DEMO_HERO_SLIDES,
   DEMO_PRODUCTS,
   DEMO_PRODUCT_TYPES,
@@ -221,7 +221,7 @@ export async function fetchAllAdminData() {
     productTypesRes,
     sectionsRes,
     heroSlidesRes,
-    deliveryRes,
+    deliveryRates,
     ordersRes,
     couponsRes,
   ] = await Promise.all([
@@ -231,7 +231,7 @@ export async function fetchAllAdminData() {
     supabase.from('product_types').select('*').order('sort_order', { ascending: true }),
     supabase.from('sections').select('*').order('sort_order', { ascending: true }),
     supabase.from('hero_slides').select('*').order('sort_order', { ascending: true }),
-    supabase.from('delivery_rates').select('*').order('wilaya_code', { ascending: true }),
+    fetchAllDeliveryRates(),
     supabase.from('orders').select('*').order('created_at', { ascending: false }),
     supabase.from('coupons').select('*').order('created_at', { ascending: false }),
   ]);
@@ -243,13 +243,7 @@ export async function fetchAllAdminData() {
     productTypes: (productTypesRes.data as ProductType[]) || [],
     sections: (sectionsRes.data as SectionItem[]) || [],
     heroSlides: (heroSlidesRes.data as HeroSlide[]) || [],
-    deliveryRates: ((deliveryRes.data as Array<Record<string, unknown>>) || []).map((r) => ({
-      wilaya_code: String(r.wilaya_code ?? '').padStart(2, '0'),
-      wilaya_name: String(r.wilaya_name ?? ''),
-      home_price: Number(r.home_price ?? 0),
-      desk_price: Number(r.desk_price ?? 0),
-      enabled: Boolean(r.enabled ?? true),
-    })) as DeliveryRate[],
+    deliveryRates,
     orders: (ordersRes.data as Order[]) || [],
     coupons: (couponsRes.data as Coupon[]) || [],
   };
@@ -419,11 +413,7 @@ export async function deleteCoupon(id: string) {
 }
 
 export async function updateDeliveryRate(rate: DeliveryRate) {
-  const { error } = await supabase.from('delivery_rates').upsert({
-    ...rate,
-    wilaya_code: Number(rate.wilaya_code),
-  });
-  if (error) throw new Error(error.message);
+  await upsertDeliveryRate(rate);
 }
 
 export async function updateOrderAdmin(
@@ -563,13 +553,6 @@ export async function seedDemoDataToSupabase() {
   const { error: prodErr } = await supabase.from('products').insert(productRows);
   if (prodErr) throw new Error(`Products: ${prodErr.message}`);
 
-  // 7. Delivery rates (58 wilayas)
-  const { error: delErr } = await supabase.from('delivery_rates').upsert(
-    DEMO_DELIVERY_RATES.map((r) => ({ ...r, wilaya_code: Number(r.wilaya_code) })),
-    { onConflict: 'wilaya_code' }
-  );
-  if (delErr) throw new Error(`Delivery: ${delErr.message}`);
-
-  // 8. Default settings
+  // 7. Default settings
   await saveSettingsMap(DEFAULT_STORE_SETTINGS);
 }

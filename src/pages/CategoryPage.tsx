@@ -7,6 +7,7 @@ import ProductCard from '../components/ProductCard';
 import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
 import LoadMorePill from '../components/LoadMorePill';
+import HeroBanner from '../components/HeroBanner';
 import { useStore } from '../context/StoreContext';
 import { getTrendingProducts } from '../services/products';
 import type { Product, ProductSection } from '../types/store';
@@ -98,18 +99,19 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   const handleSelectCategory = (catSlug: string) => {
     setSelectedSubFilterId(null);
     setVisibleCount(12);
-    if (sectionMode) {
-      // In section mode (Poster / Puzzle), filter by category via route or keep section? Navigate to category
-      navigate(`/category/${catSlug}`);
-    } else {
-      navigate(`/category/${catSlug}`);
-    }
+    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+    navigate(`/category/${catSlug}`);
   };
 
   return (
     <PageShell>
+      {/* Full-Bleed Hero Banner / Slider + Green "للطلبات الخاصة" Button */}
+      <HeroBanner />
+
       {/* Categories Title + Bar where active category is a wide white-outlined pill */}
-      <section aria-label="Category browser">
+      <section aria-label="Category browser" className="mt-4">
         <h1 className="text-outline-blue text-[26px] sm:text-3xl leading-none mb-1.5">
           {sectionHeading}
         </h1>

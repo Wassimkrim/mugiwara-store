@@ -1,6 +1,5 @@
 import type {
   Category,
-  DeliveryRate,
   HeroSlide,
   Product,
   ProductType,
@@ -8,7 +7,6 @@ import type {
   StoreSettings,
   SubFilter,
 } from '../types/store';
-import { buildDefaultDeliveryRates } from './algeriaWilayas';
 
 export const DEFAULT_COLOR_PALETTE = [
   { name: 'WHITE', name_ar: 'أبيض', hex: '#FFFFFF' },
@@ -220,5 +218,3 @@ export const DEMO_PRODUCTS: Product[] = DEMO_PRODUCT_SPECS.map((item, idx) => ({
   sort_order: idx + 1,
   created_at: new Date(Date.now() - idx * 3600_000).toISOString(),
 }));
-
-export const DEMO_DELIVERY_RATES: DeliveryRate[] = buildDefaultDeliveryRates();

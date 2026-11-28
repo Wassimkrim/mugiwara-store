@@ -2,7 +2,6 @@ import React, { createContext, useContext, useEffect, useState, useCallback, use
 import {
   DEFAULT_STORE_SETTINGS,
   DEMO_CATEGORIES,
-  DEMO_DELIVERY_RATES,
   DEMO_HERO_SLIDES,
   DEMO_PRODUCTS,
   DEMO_PRODUCT_TYPES,
@@ -182,7 +181,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     sections: DEMO_SECTIONS,
     heroSlides: DEMO_HERO_SLIDES,
     products: DEMO_PRODUCTS,
-    deliveryRates: DEMO_DELIVERY_RATES,
+    deliveryRates: [],
     usingDemoFallback: true,
   });
   const [loading, setLoading] = useState(true);

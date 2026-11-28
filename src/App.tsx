@@ -1,9 +1,11 @@
-import React from 'react';
+import React, { useCallback } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { MotionConfig } from 'motion/react';
+import { AnimatePresence, MotionConfig } from 'motion/react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { CartProvider } from './context/CartContext';
 import SplashLogo from './components/SplashLogo';
+import PageShell from './components/PageShell';
+import { PageTransition } from './components/motion';
 import CartDrawer from './components/CartDrawer';
 import OrderModal from './components/OrderModal';
 import HomePage from './pages/HomePage';
@@ -15,10 +17,20 @@ import About from './pages/About';
 import Contact from './pages/Contact';
 import AdminLayout from './admin/AdminLayout';
 
+function scrollToTopInstant() {
+  window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+  document.documentElement.scrollTop = 0;
+  document.body.scrollTop = 0;
+}
+
 function StorefrontRoutes() {
   const { settings } = useStore();
   const location = useLocation();
   const isAdminRoute = location.pathname.startsWith('/admin');
+
+  const handleExitComplete = useCallback(() => {
+    scrollToTopInstant();
+  }, []);
 
   if (settings.maintenance_mode && !isAdminRoute) {
     return (
@@ -41,30 +53,43 @@ function StorefrontRoutes() {
     );
   }
 
+  if (isAdminRoute) {
+    return (
+      <Routes>
+        <Route path="/admin/*" element={<AdminLayout />} />
+      </Routes>
+    );
+  }
+
+  const centerLogo = location.pathname === '/' || location.pathname === '/sections';
+  const mirrorBg =
+    location.pathname.startsWith('/product/') || location.pathname === '/custom-order';
+
   return (
     <>
-      {!isAdminRoute && <SplashLogo />}
-      <Routes>
-        <Route path="/" element={<SectionsPage />} />
-        <Route path="/sections" element={<SectionsPage />} />
-        <Route path="/mugs" element={<HomePage />} />
-        <Route path="/section/mugs" element={<HomePage />} />
-        <Route path="/category/:slug" element={<CategoryPage />} />
-        <Route path="/section/poster" element={<CategoryPage sectionMode="poster" />} />
-        <Route path="/section/puzzle" element={<CategoryPage sectionMode="puzzle" />} />
-        <Route path="/product/:id" element={<ProductDetailPage />} />
-        <Route path="/custom-order" element={<CustomOrderPage />} />
-        <Route path="/about" element={<About />} />
-        <Route path="/contact" element={<Contact />} />
-        <Route path="/admin/*" element={<AdminLayout />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
-      {!isAdminRoute && (
-        <>
-          <CartDrawer />
-          <OrderModal />
-        </>
-      )}
+      <SplashLogo />
+      <PageShell isRootShell centerLogo={centerLogo} mirrorBg={mirrorBg}>
+        <AnimatePresence mode="wait" onExitComplete={handleExitComplete}>
+          <PageTransition key={location.pathname}>
+            <Routes location={location}>
+              <Route path="/" element={<SectionsPage />} />
+              <Route path="/sections" element={<SectionsPage />} />
+              <Route path="/mugs" element={<HomePage />} />
+              <Route path="/section/mugs" element={<HomePage />} />
+              <Route path="/category/:slug" element={<CategoryPage />} />
+              <Route path="/section/poster" element={<CategoryPage sectionMode="poster" />} />
+              <Route path="/section/puzzle" element={<CategoryPage sectionMode="puzzle" />} />
+              <Route path="/product/:id" element={<ProductDetailPage />} />
+              <Route path="/custom-order" element={<CustomOrderPage />} />
+              <Route path="/about" element={<About />} />
+              <Route path="/contact" element={<Contact />} />
+              <Route path="*" element={<Navigate to="/" replace />} />
+            </Routes>
+          </PageTransition>
+        </AnimatePresence>
+      </PageShell>
+      <CartDrawer />
+      <OrderModal />
     </>
   );
 }

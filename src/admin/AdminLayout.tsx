@@ -11,6 +11,7 @@ import {
   Layers,
   Loader2,
   LogOut,
+  MapPin,
   Megaphone,
   Menu,
   Package,
@@ -56,6 +57,7 @@ import DiscountsPage from './pages/DiscountsPage';
 import CouponsPage from './pages/CouponsPage';
 import OrdersPage from './pages/OrdersPage';
 import DeliveryPage from './pages/DeliveryPage';
+import CommunesPage from './pages/CommunesPage';
 import AppearancePage from './pages/AppearancePage';
 import AboutContactPage from './pages/AboutContactPage';
 import MediaLibraryPage from './pages/MediaLibraryPage';
@@ -96,10 +98,11 @@ const NAV_GROUPS: NavGroup[] = [
     ],
   },
   {
-    title: 'الطلبات',
+    title: 'التوصيل والطلبات',
     items: [
       { path: '/admin/orders', label: 'الطلبات', icon: ShoppingBag },
       { path: '/admin/delivery', label: 'أسعار التوصيل', icon: Truck },
+      { path: '/admin/communes', label: 'البلديات', icon: MapPin },
     ],
   },
   {
@@ -485,6 +488,10 @@ function AdminShellInner() {
               <Route
                 path="delivery"
                 element={<DeliveryPage rates={data.deliveryRates} onRefresh={refreshAll} />}
+              />
+              <Route
+                path="communes"
+                element={<CommunesPage deliveryRates={data.deliveryRates} />}
               />
               <Route
                 path="appearance"

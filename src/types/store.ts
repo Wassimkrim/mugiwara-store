@@ -107,7 +107,7 @@ export interface Product {
 }
 
 export interface DeliveryRate {
-  wilaya_code: string;
+  wilaya_code: number;
   wilaya_name: string;
   home_price: number;
   desk_price: number;
@@ -146,7 +146,7 @@ export interface Order {
   order_number: string;
   customer_name: string;
   phone: string;
-  wilaya_code: string;
+  wilaya_code: number;
   wilaya_name: string;
   commune: string;
   address: string;

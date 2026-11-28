@@ -88,7 +88,8 @@ export default function StatsPage({
   const topWilayas = useMemo(() => {
     const map = new Map<string, number>();
     for (const o of orders) {
-      map.set(o.wilaya_name || o.wilaya_code, (map.get(o.wilaya_name || o.wilaya_code) || 0) + 1);
+      const label = o.wilaya_name || String(o.wilaya_code);
+      map.set(label, (map.get(label) || 0) + 1);
     }
     return [...map.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
   }, [orders]);

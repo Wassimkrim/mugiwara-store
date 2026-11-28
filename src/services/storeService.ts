@@ -1,8 +1,8 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { fetchEnabledWilayas } from './delivery';
 import {
   DEFAULT_STORE_SETTINGS,
   DEMO_CATEGORIES,
-  DEMO_DELIVERY_RATES,
   DEMO_HERO_SLIDES,
   DEMO_PRODUCTS,
   DEMO_PRODUCT_TYPES,
@@ -236,7 +236,7 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
       sections: DEMO_SECTIONS,
       heroSlides: DEMO_HERO_SLIDES,
       products: DEMO_PRODUCTS,
-      deliveryRates: DEMO_DELIVERY_RATES,
+      deliveryRates: [],
       usingDemoFallback: true,
     };
   }
@@ -259,7 +259,7 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
       supabase.from('sections').select('*').eq('active', true).order('sort_order', { ascending: true }),
       supabase.from('hero_slides').select('*').eq('active', true).order('sort_order', { ascending: true }),
       supabase.from('products').select('*').eq('active', true).order('sort_order', { ascending: true }),
-      supabase.from('delivery_rates').select('*').eq('enabled', true).order('wilaya_code', { ascending: true }),
+      fetchEnabledWilayas(),
     ]);
 
     const queryResults = [
@@ -289,13 +289,7 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
     const sections = (sectionsRes.data as SectionItem[]) || [];
     const heroSlides = (heroSlidesRes.data as HeroSlide[]) || [];
     const products = (productsRes.data as Product[]) || [];
-    const deliveryRates = ((deliveryRes.data as Array<Record<string, unknown>>) || []).map((r) => ({
-      wilaya_code: String(r.wilaya_code ?? '').padStart(2, '0'),
-      wilaya_name: String(r.wilaya_name ?? ''),
-      home_price: Number(r.home_price ?? 0),
-      desk_price: Number(r.desk_price ?? 0),
-      enabled: Boolean(r.enabled ?? true),
-    })) as DeliveryRate[];
+    const deliveryRates = deliveryRes.rates;
 
     const hasRealCatalog = products.length > 0 || categories.length > 0;
 
@@ -311,7 +305,7 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
       sections: sections.length > 0 ? sections : DEMO_SECTIONS,
       heroSlides: heroSlides.length > 0 ? heroSlides : DEMO_HERO_SLIDES,
       products: hasRealCatalog ? products : DEMO_PRODUCTS,
-      deliveryRates: deliveryRates.length > 0 ? deliveryRates : DEMO_DELIVERY_RATES,
+      deliveryRates,
       usingDemoFallback: !hasRealCatalog,
       sectionsError: sectionsErrStr,
     };
@@ -326,7 +320,7 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
       sections: DEMO_SECTIONS,
       heroSlides: DEMO_HERO_SLIDES,
       products: DEMO_PRODUCTS,
-      deliveryRates: DEMO_DELIVERY_RATES,
+      deliveryRates: [],
       usingDemoFallback: true,
       sectionsError: `snapshot_error: ${errMsg}`,
     };
@@ -363,7 +357,7 @@ export function subscribeToStorefrontChanges(onUpdate: () => void): () => void {
 export interface CreateOrderInput {
   customer_name: string;
   phone: string;
-  wilaya_code: string;
+  wilaya_code: number;
   commune: string;
   address: string;
   delivery_type: DeliveryType;

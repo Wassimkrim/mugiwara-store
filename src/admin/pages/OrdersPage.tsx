@@ -70,7 +70,7 @@ export default function OrdersPage({
         return false;
       }
       if (statusF !== 'all' && o.status !== statusF) return false;
-      if (wilayaF !== 'all' && o.wilaya_code !== wilayaF) return false;
+      if (wilayaF !== 'all' && String(o.wilaya_code) !== wilayaF) return false;
       if (deliveryF !== 'all' && o.delivery_type !== deliveryF) return false;
       if (couponF === 'yes' && !o.coupon_code) return false;
       if (couponF === 'no' && o.coupon_code) return false;
@@ -161,7 +161,11 @@ export default function OrdersPage({
           </select>
           <select value={wilayaF} onChange={(e) => setWilayaF(e.target.value)} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
             <option value="all">كل الولايات</option>
-            {deliveryRates.map((r) => <option key={r.wilaya_code} value={r.wilaya_code}>{r.wilaya_name}</option>)}
+            {deliveryRates.map((r) => (
+              <option key={r.wilaya_code} value={String(r.wilaya_code)}>
+                {r.wilaya_code} - {r.wilaya_name}
+              </option>
+            ))}
           </select>
           <select value={deliveryF} onChange={(e) => setDeliveryF(e.target.value as 'all' | 'home' | 'desk')} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
             <option value="all">كل التوصيل</option>

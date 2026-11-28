@@ -2,10 +2,12 @@ import React, { useEffect, useMemo, useState } from 'react';
 import confetti from 'canvas-confetti';
 import { motion } from 'motion/react';
 import { CheckCircle2, Truck, Banknote, Loader2, AlertCircle, Plus, Minus, Tag, X } from 'lucide-react';
-import { ALGERIA_WILAYAS } from '../data/algeriaWilayas';
 import { useStore } from '../context/StoreContext';
+import { fetchEnabledWilayas } from '../services/delivery';
+import { fetchCommunesByWilaya, type CommuneItem } from '../services/communes';
 import { checkCouponRpc, submitOrderRpc, type CheckCouponResult } from '../services/storeService';
-import type { DeliveryType, OrderItemPayload } from '../types/store';
+import type { DeliveryRate, DeliveryType, OrderItemPayload } from '../types/store';
+import CommuneCombobox from './CommuneCombobox';
 
 interface OrderFormSectionProps {
   items: OrderItemPayload[];
@@ -37,9 +39,12 @@ export default function OrderFormSection({
   const [singleQty, setSingleQty] = useState(initialItems[0]?.qty || 1);
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
-  const [wilayaCode, setWilayaCode] = useState(deliveryRates[0]?.wilaya_code || '16');
+  const [wilayasList, setWilayasList] = useState<DeliveryRate[]>(deliveryRates);
+  const [wilayaCode, setWilayaCode] = useState<number | null>(null);
   const [commune, setCommune] = useState('');
-  const [customCommune, setCustomCommune] = useState('');
+  const [communes, setCommunes] = useState<CommuneItem[]>([]);
+  const [communesLoading, setCommunesLoading] = useState(false);
+  const [communesError, setCommunesError] = useState<{ message: string; code?: string } | null>(null);
   const [deliveryType, setDeliveryType] = useState<DeliveryType>('home');
   const [deskName, setDeskName] = useState('');
   const [address, setAddress] = useState('');
@@ -52,6 +57,22 @@ export default function OrderFormSection({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successOrderNum, setSuccessOrderNum] = useState<string | null>(null);
   const [isDemoOrder, setIsDemoOrder] = useState(false);
+
+  useEffect(() => {
+    if (deliveryRates.length > 0) {
+      setWilayasList(deliveryRates);
+      return;
+    }
+    let active = true;
+    fetchEnabledWilayas().then((res) => {
+      if (active && res.rates.length > 0) {
+        setWilayasList(res.rates);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [deliveryRates]);
 
   const effectiveItems = useMemo(() => {
     if (allowQtyEdit && initialItems.length === 1) {
@@ -85,25 +106,20 @@ export default function OrderFormSection({
   }, [subtotal]);
 
   const enabledRates = useMemo(
-    () => deliveryRates.filter((r) => r.enabled),
-    [deliveryRates]
+    () => wilayasList.filter((r) => r.enabled),
+    [wilayasList]
   );
 
   const selectedRate = useMemo(
-    () => enabledRates.find((r) => r.wilaya_code === wilayaCode) || enabledRates[0],
+    () => (wilayaCode !== null ? enabledRates.find((r) => Number(r.wilaya_code) === Number(wilayaCode)) : undefined),
     [enabledRates, wilayaCode]
   );
-
-  const wilayaCommunes = useMemo(() => {
-    const found = ALGERIA_WILAYAS.find((w) => w.code === wilayaCode);
-    return found?.communes || [];
-  }, [wilayaCode]);
 
   const rawDeliveryFee = selectedRate
     ? deliveryType === 'home'
       ? selectedRate.home_price
       : selectedRate.desk_price
-    : 600;
+    : 0;
 
   const isFreeDelivery =
     (!isCustom && freeThreshold > 0 && subtotal >= freeThreshold) ||
@@ -135,10 +151,36 @@ export default function OrderFormSection({
     }
   };
 
-  const handleWilayaChange = (code: string) => {
-    setWilayaCode(code);
+  useEffect(() => {
+    if (wilayaCode === null) {
+      setCommunes([]);
+      setCommunesError(null);
+      setCommunesLoading(false);
+      return;
+    }
+    let active = true;
+    setCommunesLoading(true);
+    setCommunesError(null);
+    fetchCommunesByWilaya(wilayaCode)
+      .then((res) => {
+        if (!active) return;
+        setCommunes(res.communes);
+        setCommunesError(res.error);
+      })
+      .finally(() => {
+        if (active) setCommunesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [wilayaCode]);
+
+  const handleWilayaChange = (rawVal: string) => {
+    const nextCode = rawVal ? Number(rawVal) : null;
+    setWilayaCode(nextCode);
     setCommune('');
-    setCustomCommune('');
+    setCommunes([]);
+    setCommunesError(null);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -156,7 +198,7 @@ export default function OrderFormSection({
 
     const cleanName = customerName.trim();
     const cleanPhone = phone.replace(/\s+/g, '').trim();
-    const finalCommune = (commune === '__other__' ? customCommune : commune || wilayaCommunes[0] || '').trim();
+    const finalCommune = commune.trim();
 
     if (cleanName.length < 3) {
       setErrorMsg('يرجى إدخال الاسم الكامل (3 أحرف على الأقل).');
@@ -166,7 +208,7 @@ export default function OrderFormSection({
       setErrorMsg('رقم الهاتف غير صحيح. يجب أن يبدأ بـ 05 أو 06 أو 07 ويتكون من 10 أرقام.');
       return;
     }
-    if (!selectedRate) {
+    if (wilayaCode === null || !selectedRate) {
       setErrorMsg('يرجى اختيار الولاية.');
       return;
     }
@@ -189,7 +231,7 @@ export default function OrderFormSection({
       const result = await submitOrderRpc({
         customer_name: cleanName,
         phone: cleanPhone,
-        wilaya_code: selectedRate.wilaya_code,
+        wilaya_code: Number(selectedRate.wilaya_code),
         commune: finalCommune,
         address: deliveryType === 'home' ? address.trim() : deskName.trim(),
         delivery_type: deliveryType,
@@ -381,13 +423,15 @@ export default function OrderFormSection({
             الولاية <span className="text-red-500">*</span>
           </label>
           <select
-            value={wilayaCode}
+            required
+            value={wilayaCode ?? ''}
             onChange={(e) => handleWilayaChange(e.target.value)}
             className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2 font-arabic text-sm text-slate-900 focus:border-[#00AEEF] focus:outline-none"
           >
+            <option value="">اختر الولاية...</option>
             {enabledRates.map((rate) => (
               <option key={rate.wilaya_code} value={rate.wilaya_code}>
-                {rate.wilaya_name}
+                {rate.wilaya_code} - {rate.wilaya_name}
               </option>
             ))}
           </select>
@@ -397,36 +441,16 @@ export default function OrderFormSection({
           <label className="block font-arabic text-xs text-slate-700 mb-1">
             البلدية <span className="text-red-500">*</span>
           </label>
-          <select
-            value={commune || wilayaCommunes[0] || '__other__'}
-            onChange={(e) => setCommune(e.target.value)}
-            className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2 font-arabic text-sm text-slate-900 focus:border-[#00AEEF] focus:outline-none"
-          >
-            {wilayaCommunes.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-            <option value="__other__">أخرى (اكتب اسم البلدية)</option>
-          </select>
-        </div>
-      </div>
-
-      {commune === '__other__' && (
-        <div>
-          <label className="block font-arabic text-xs text-slate-700 mb-1">
-            اسم البلدية <span className="text-red-500">*</span>
-          </label>
-          <input
-            type="text"
-            required
-            value={customCommune}
-            onChange={(e) => setCustomCommune(e.target.value)}
-            placeholder="اكتب اسم بلديتك..."
-            className="w-full min-h-[44px] rounded-xl border border-slate-200 bg-white px-3 py-2 font-arabic text-sm text-slate-900 focus:border-[#00AEEF] focus:outline-none"
+          <CommuneCombobox
+            wilayaCode={wilayaCode}
+            communes={communes}
+            loading={communesLoading}
+            error={communesError}
+            value={commune}
+            onChange={setCommune}
           />
         </div>
-      )}
+      </div>
 
       {/* Delivery Type */}
       <div>
