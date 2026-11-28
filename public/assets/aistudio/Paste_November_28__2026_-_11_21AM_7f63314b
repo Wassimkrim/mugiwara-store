@@ -1,0 +1,686 @@
+-- =====================================================================
+-- MUGIWARA STORE: FULL SUPABASE SETUP (idempotent, safe to re-run)
+-- =====================================================================
+create extension if not exists pgcrypto;
+
+-- =====================================================================
+-- 1) ADMINS
+-- =====================================================================
+create table if not exists admin_users (
+  user_id uuid primary key references auth.users(id) on delete cascade
+);
+
+create or replace function is_admin() returns boolean
+language sql security definer stable set search_path = public as $$
+  select exists (select 1 from public.admin_users where user_id = auth.uid());
+$$;
+
+-- =====================================================================
+-- 2) TABLES
+-- =====================================================================
+create table if not exists settings (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb
+);
+
+create table if not exists categories (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique not null,
+  name text not null,
+  name_ar text,
+  image_url text,
+  section text not null default 'mugs' check (section in ('mugs','poster','puzzle')),
+  sort_order int default 0,
+  active boolean default true
+);
+
+create table if not exists sub_filters (
+  id uuid primary key default gen_random_uuid(),
+  category_id uuid references categories(id) on delete cascade,
+  name text not null,
+  sort_order int default 0
+);
+
+create table if not exists product_types (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  name_ar text,
+  image_url text,
+  section text default 'mugs',
+  sort_order int default 0,
+  active boolean default true
+);
+
+create table if not exists sections (
+  id uuid primary key default gen_random_uuid(),
+  slug text unique not null,
+  title_en text not null,
+  title_ar text,
+  image_url text,
+  link text,
+  sort_order int default 0,
+  active boolean default true
+);
+
+create table if not exists hero_slides (
+  id uuid primary key default gen_random_uuid(),
+  image_url text not null,
+  link text,
+  sort_order int default 0,
+  active boolean default true,
+  starts_at timestamptz,
+  ends_at timestamptz
+);
+
+create table if not exists products (
+  id uuid primary key default gen_random_uuid(),
+  name text not null,
+  price int not null check (price >= 0),
+  old_price int check (old_price is null or old_price >= 0),
+  images text[] default '{}',
+  category_id uuid references categories(id) on delete set null,
+  sub_filter_id uuid references sub_filters(id) on delete set null,
+  product_type_id uuid references product_types(id) on delete set null,
+  section text not null default 'mugs' check (section in ('mugs','poster','puzzle')),
+  description text,
+  in_stock boolean default true,
+  is_trending boolean default false,
+  is_featured boolean default false,
+  active boolean default true,
+  sort_order int default 0,
+  views int not null default 0,
+  colors jsonb not null default '[]'::jsonb,
+  created_at timestamptz default now()
+);
+
+create table if not exists delivery_rates (
+  wilaya_code int primary key,
+  wilaya_name text not null,
+  home_price int not null default 0,
+  desk_price int not null default 0,
+  enabled boolean default true
+);
+
+create sequence if not exists order_seq start 1;
+
+create table if not exists orders (
+  id uuid primary key default gen_random_uuid(),
+  order_number text unique not null,
+  customer_name text not null,
+  phone text not null,
+  wilaya_code int,
+  wilaya_name text,
+  commune text,
+  address text,
+  delivery_type text not null check (delivery_type in ('home','desk')),
+  desk_name text,
+  notes text,
+  items jsonb not null default '[]'::jsonb,
+  subtotal int not null default 0,
+  discount int not null default 0,
+  coupon_code text,
+  delivery_fee int not null default 0,
+  total int not null default 0,
+  status text not null default 'new'
+    check (status in ('new','confirmed','shipped','delivered','returned','cancelled')),
+  tracking_number text,
+  is_custom boolean default false,
+  custom_design_urls text[] default '{}',
+  created_at timestamptz default now()
+);
+
+create table if not exists coupons (
+  id uuid primary key default gen_random_uuid(),
+  code text unique not null,
+  type text not null check (type in ('percent','fixed','free_shipping')),
+  value int not null default 0 check (value >= 0),
+  min_order int not null default 0,
+  max_uses int,
+  used_count int not null default 0,
+  starts_at timestamptz,
+  ends_at timestamptz,
+  active boolean default true,
+  created_at timestamptz default now()
+);
+
+create table if not exists product_events (
+  id bigserial primary key,
+  product_id uuid not null references products(id) on delete cascade,
+  event_type text not null check (event_type in ('view','cart')),
+  created_at timestamptz default now()
+);
+
+-- columns added in later versions (safe if you ran older SQL)
+alter table categories  add column if not exists section text not null default 'mugs'
+  check (section in ('mugs','poster','puzzle'));
+alter table hero_slides add column if not exists starts_at timestamptz;
+alter table hero_slides add column if not exists ends_at timestamptz;
+alter table products    add column if not exists views int not null default 0;
+alter table products    add column if not exists colors jsonb not null default '[]'::jsonb;
+alter table orders      add column if not exists discount int not null default 0;
+alter table orders      add column if not exists coupon_code text;
+
+-- indexes
+create index if not exists idx_products_section_active on products (section, active);
+create index if not exists idx_products_category       on products (category_id);
+create index if not exists idx_products_sub_filter     on products (sub_filter_id);
+create index if not exists idx_categories_section      on categories (section, active);
+create index if not exists idx_sub_filters_category    on sub_filters (category_id);
+create index if not exists idx_orders_phone_created    on orders (phone, created_at);
+create index if not exists idx_orders_status           on orders (status);
+create index if not exists idx_orders_created          on orders (created_at desc);
+create index if not exists idx_events_product_created  on product_events (product_id, created_at);
+
+-- =====================================================================
+-- 3) ROW LEVEL SECURITY
+-- =====================================================================
+alter table settings        enable row level security;
+alter table categories      enable row level security;
+alter table sub_filters     enable row level security;
+alter table product_types   enable row level security;
+alter table sections        enable row level security;
+alter table hero_slides     enable row level security;
+alter table products        enable row level security;
+alter table delivery_rates  enable row level security;
+alter table orders          enable row level security;
+alter table coupons         enable row level security;
+alter table product_events  enable row level security;
+alter table admin_users     enable row level security;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['settings','categories','sub_filters','product_types','sections',
+                           'hero_slides','products','delivery_rates','orders','coupons']
+  loop
+    execute format('drop policy if exists "admin all" on %I', t);
+    execute format('create policy "admin all" on %I for all using (is_admin()) with check (is_admin())', t);
+  end loop;
+end $$;
+
+drop policy if exists "public read" on settings;
+create policy "public read" on settings for select using (true);
+
+drop policy if exists "public read" on sub_filters;
+create policy "public read" on sub_filters for select using (true);
+
+drop policy if exists "public read" on delivery_rates;
+create policy "public read" on delivery_rates for select using (true);
+
+drop policy if exists "public read" on categories;
+create policy "public read" on categories for select using (active);
+
+drop policy if exists "public read" on product_types;
+create policy "public read" on product_types for select using (active);
+
+drop policy if exists "public read" on sections;
+create policy "public read" on sections for select using (active);
+
+drop policy if exists "public read" on products;
+create policy "public read" on products for select using (active);
+
+drop policy if exists "public read" on hero_slides;
+create policy "public read" on hero_slides for select using (
+  active
+  and (starts_at is null or starts_at <= now())
+  and (ends_at   is null or ends_at   >= now())
+);
+
+drop policy if exists "admin read events" on product_events;
+create policy "admin read events" on product_events for select using (is_admin());
+
+drop policy if exists "read own admin row" on admin_users;
+create policy "read own admin row" on admin_users for select using (user_id = auth.uid());
+
+-- =====================================================================
+-- 4) FUNCTIONS
+-- =====================================================================
+
+-- 4.1 Coupon check (preview in the order card)
+create or replace function check_coupon(p_code text, p_subtotal int) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare c record; d int := 0;
+begin
+  select * into c from coupons
+   where upper(code) = upper(trim(p_code)) and active
+     and (starts_at is null or starts_at <= now())
+     and (ends_at   is null or ends_at   >= now())
+     and (max_uses  is null or used_count < max_uses);
+  if not found then
+    return jsonb_build_object('valid', false, 'reason', 'invalid');
+  end if;
+  if p_subtotal < c.min_order then
+    return jsonb_build_object('valid', false, 'reason', 'min_order', 'min_order', c.min_order);
+  end if;
+  d := case c.type
+         when 'percent' then round(p_subtotal * c.value / 100.0)::int
+         when 'fixed'   then least(c.value, p_subtotal)
+         else 0 end;
+  return jsonb_build_object('valid', true, 'type', c.type, 'value', c.value, 'discount', d);
+end $$;
+grant execute on function check_coupon(text, int) to anon, authenticated;
+
+-- 4.2 Create order (all prices computed on the server)
+-- Errors: invalid_name, invalid_phone, rate_limited, invalid_product, invalid_color,
+--         color_unavailable, invalid_wilaya, invalid_coupon, coupon_min_order
+create or replace function create_order(p jsonb) returns text
+language plpgsql security definer set search_path = public as $$
+declare
+  v_number text;
+  v_sub int := 0;
+  v_fee int := 0;
+  v_disc int := 0;
+  v_items jsonb := '[]'::jsonb;
+  v_is_custom boolean := coalesce((p->>'is_custom')::boolean, false);
+  it jsonb;
+  prod record;
+  v_rate record;
+  v_coupon record;
+  v_col jsonb;
+  v_color text;
+  v_code text;
+  v_qty int;
+  v_threshold int;
+begin
+  if coalesce(trim(p->>'customer_name'),'') = '' then raise exception 'invalid_name'; end if;
+  if coalesce(p->>'phone','') !~ '^0[567][0-9]{8}$' then raise exception 'invalid_phone'; end if;
+  if coalesce(p->>'delivery_type','') not in ('home','desk') then raise exception 'invalid_wilaya'; end if;
+
+  if exists (select 1 from orders where phone = p->>'phone' and created_at > now() - interval '2 minutes') then
+    raise exception 'rate_limited';
+  end if;
+
+  for it in select e.value from jsonb_array_elements(coalesce(p->'items','[]'::jsonb)) e loop
+    v_qty := least(greatest(coalesce((it->>'qty')::int,1),1), 100);
+
+    select id, name, price, images, colors into prod
+      from products where id = (it->>'product_id')::uuid and active;
+    if not found then raise exception 'invalid_product'; end if;
+
+    v_color := nullif(trim(coalesce(it->>'color','')), '');
+    v_col := null;
+    if jsonb_array_length(prod.colors) > 0 then
+      select c.value into v_col from jsonb_array_elements(prod.colors) c
+        where c.value->>'name' = v_color limit 1;
+      if v_col is null then raise exception 'invalid_color'; end if;
+      if coalesce((v_col->>'in_stock')::boolean, true) = false then
+        raise exception 'color_unavailable';
+      end if;
+    else
+      v_color := null;
+    end if;
+
+    v_sub := v_sub + prod.price * v_qty;
+    v_items := v_items || jsonb_build_object(
+      'product_id', prod.id, 'name', prod.name, 'price', prod.price, 'qty', v_qty,
+      'image', coalesce(nullif(v_col->>'image',''), prod.images[1]),
+      'color', v_color, 'color_ar', v_col->>'name_ar', 'color_hex', v_col->>'hex');
+  end loop;
+
+  if jsonb_array_length(v_items) = 0 and not v_is_custom then
+    raise exception 'invalid_product';
+  end if;
+
+  select * into v_rate from delivery_rates
+    where wilaya_code = (p->>'wilaya_code')::int and enabled;
+  if not found then raise exception 'invalid_wilaya'; end if;
+
+  v_fee := case when p->>'delivery_type' = 'desk' then v_rate.desk_price else v_rate.home_price end;
+
+  v_code := nullif(upper(trim(coalesce(p->>'coupon_code',''))), '');
+  if v_code is not null then
+    select * into v_coupon from coupons
+     where upper(code) = v_code and active
+       and (starts_at is null or starts_at <= now())
+       and (ends_at   is null or ends_at   >= now())
+       and (max_uses  is null or used_count < max_uses)
+     for update;
+    if not found then raise exception 'invalid_coupon'; end if;
+    if v_sub < v_coupon.min_order then raise exception 'coupon_min_order'; end if;
+    v_disc := case v_coupon.type
+                when 'percent' then round(v_sub * v_coupon.value / 100.0)::int
+                when 'fixed'   then least(v_coupon.value, v_sub)
+                else 0 end;
+    if v_coupon.type = 'free_shipping' then v_fee := 0; end if;
+    update coupons set used_count = used_count + 1 where id = v_coupon.id;
+  end if;
+
+  select (s.value->>'amount')::int into v_threshold from settings s where s.key = 'free_delivery_threshold';
+  if v_threshold is not null and v_threshold > 0 and (v_sub - v_disc) >= v_threshold then
+    v_fee := 0;
+  end if;
+
+  v_number := 'MGW-' || lpad(nextval('order_seq')::text, 6, '0');
+
+  insert into orders (order_number, customer_name, phone, wilaya_code, wilaya_name, commune,
+                      address, delivery_type, desk_name, notes, items, subtotal, discount,
+                      coupon_code, delivery_fee, total, is_custom, custom_design_urls)
+  values (v_number, trim(p->>'customer_name'), p->>'phone', v_rate.wilaya_code, v_rate.wilaya_name,
+          p->>'commune', p->>'address', p->>'delivery_type', p->>'desk_name', p->>'notes',
+          v_items, v_sub, v_disc, v_code, v_fee, v_sub - v_disc + v_fee, v_is_custom,
+          coalesce(array(select jsonb_array_elements_text(coalesce(p->'custom_design_urls','[]'::jsonb))), '{}'));
+
+  return v_number;
+end $$;
+grant execute on function create_order(jsonb) to anon, authenticated;
+
+-- 4.3 Track clicks (views / add to cart)
+create or replace function track_product_event(p_id uuid, p_type text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if p_type not in ('view','cart') then return; end if;
+  if not exists (select 1 from products where id = p_id and active) then return; end if;
+  insert into product_events (product_id, event_type) values (p_id, p_type);
+  if p_type = 'view' then
+    update products set views = views + 1 where id = p_id;
+  end if;
+end $$;
+grant execute on function track_product_event(uuid, text) to anon, authenticated;
+
+-- 4.4 TRENDING (auto / manual / mixed, chosen from the admin)
+create or replace function get_trending(
+  p_section text default null, p_category uuid default null, p_limit int default 15
+) returns setof products
+language plpgsql stable security definer set search_path = public as $$
+declare v_mode text; v_days int;
+begin
+  select s.value->>'mode', (s.value->>'days')::int
+    into v_mode, v_days from settings s where s.key = 'trending_config';
+  v_mode := coalesce(v_mode, 'mixed');
+  v_days := coalesce(v_days, 30);
+
+  return query
+  select p.*
+  from products p
+  left join (
+    select pe.product_id, sum(case pe.event_type when 'cart' then 3 else 1 end) as score
+    from product_events pe
+    where pe.created_at > now() - make_interval(days => v_days)
+    group by pe.product_id
+  ) e on e.product_id = p.id
+  where p.active
+    and (p_section  is null or p.section = p_section)
+    and (p_category is null or p.category_id = p_category)
+    and (v_mode <> 'manual' or p.is_trending)
+  order by
+    (case when v_mode <> 'auto' and p.is_trending then 0 else 1 end),
+    (case when v_mode <> 'auto' and p.is_trending then p.sort_order else 0 end),
+    coalesce(e.score, 0) desc,
+    p.views desc,
+    p.created_at desc
+  limit greatest(p_limit, 1);
+end $$;
+grant execute on function get_trending(text, uuid, int) to anon, authenticated;
+
+-- 4.5 Product stats for the admin
+create or replace function admin_product_stats(p_days int default 30)
+returns table (product_id uuid, name text, views bigint, carts bigint, total_views int)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.name,
+         count(*) filter (where e.event_type = 'view'),
+         count(*) filter (where e.event_type = 'cart'),
+         p.views
+  from products p
+  left join product_events e
+    on e.product_id = p.id and e.created_at > now() - make_interval(days => p_days)
+  where is_admin()
+  group by p.id
+  order by 3 desc, 4 desc;
+$$;
+grant execute on function admin_product_stats(int) to authenticated;
+
+-- 4.6 Bulk discount (admin only, reversible)
+create or replace function admin_apply_discount(
+  p_percent int, p_section text default null, p_category uuid default null, p_ids uuid[] default null
+) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not is_admin() then raise exception 'forbidden'; end if;
+  if p_percent < 1 or p_percent > 90 then raise exception 'invalid_percent'; end if;
+  update products set
+    price = round((case when old_price is not null and old_price > price then old_price else price end)
+                  * (100 - p_percent) / 100.0)::int,
+    old_price = case when old_price is not null and old_price > price then old_price else price end
+  where (p_ids is null or id = any(p_ids))
+    and (p_section  is null or section = p_section)
+    and (p_category is null or category_id = p_category);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+grant execute on function admin_apply_discount(int, text, uuid, uuid[]) to authenticated;
+
+create or replace function admin_clear_discount(
+  p_section text default null, p_category uuid default null, p_ids uuid[] default null
+) returns int
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if not is_admin() then raise exception 'forbidden'; end if;
+  update products set price = old_price, old_price = null
+  where old_price is not null and old_price > price
+    and (p_ids is null or id = any(p_ids))
+    and (p_section  is null or section = p_section)
+    and (p_category is null or category_id = p_category);
+  get diagnostics n = row_count;
+  return n;
+end $$;
+grant execute on function admin_clear_discount(text, uuid, uuid[]) to authenticated;
+
+-- 4.7 Dashboard numbers (admin only)
+create or replace function admin_dashboard() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select case when is_admin() then jsonb_build_object(
+    'orders_today',  (select count(*) from orders where created_at >= date_trunc('day', now())),
+    'orders_week',   (select count(*) from orders where created_at >= now() - interval '7 days'),
+    'orders_month',  (select count(*) from orders where created_at >= now() - interval '30 days'),
+    'revenue_today', (select coalesce(sum(total),0) from orders
+                      where created_at >= date_trunc('day', now()) and status not in ('cancelled','returned')),
+    'revenue_week',  (select coalesce(sum(total),0) from orders
+                      where created_at >= now() - interval '7 days' and status not in ('cancelled','returned')),
+    'revenue_month', (select coalesce(sum(total),0) from orders
+                      where created_at >= now() - interval '30 days' and status not in ('cancelled','returned')),
+    'pending',       (select count(*) from orders where status = 'new'),
+    'products',      (select count(*) from products),
+    'hidden_products',(select count(*) from products where not active)
+  ) else null end;
+$$;
+grant execute on function admin_dashboard() to authenticated;
+
+-- =====================================================================
+-- 5) STORAGE
+-- =====================================================================
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types) values
+  ('site-images',    'site-images',    true,  10485760, null),
+  ('custom-designs', 'custom-designs', false, 5242880,
+     array['image/jpeg','image/png','image/webp'])
+on conflict (id) do update
+  set file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
+
+drop policy if exists "public read site images"  on storage.objects;
+drop policy if exists "admin manage site images" on storage.objects;
+drop policy if exists "anyone upload designs"    on storage.objects;
+drop policy if exists "admin manage designs"     on storage.objects;
+
+create policy "public read site images" on storage.objects
+  for select using (bucket_id = 'site-images');
+
+create policy "admin manage site images" on storage.objects
+  for all using (bucket_id = 'site-images' and is_admin())
+  with check (bucket_id = 'site-images' and is_admin());
+
+create policy "anyone upload designs" on storage.objects
+  for insert to anon, authenticated with check (bucket_id = 'custom-designs');
+
+create policy "admin manage designs" on storage.objects
+  for all using (bucket_id = 'custom-designs' and is_admin())
+  with check (bucket_id = 'custom-designs' and is_admin());
+
+-- =====================================================================
+-- 6) REALTIME
+-- =====================================================================
+do $$
+declare t text;
+begin
+  foreach t in array array['products','categories','sub_filters','product_types',
+                           'sections','hero_slides','settings','delivery_rates']
+  loop
+    if not exists (select 1 from pg_publication_tables
+                   where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = t) then
+      execute format('alter publication supabase_realtime add table public.%I', t);
+    end if;
+  end loop;
+end $$;
+
+-- =====================================================================
+-- 7) STARTER DATA (never overwrites your edits)
+-- =====================================================================
+insert into sections (slug, title_en, title_ar, link, sort_order) values
+  ('mugs',   'MUGS',            'أكواب',          '/mugs',            1),
+  ('poster', 'POSTER',          'إطار',           '/section/poster',  2),
+  ('puzzle', 'INFINITE PUZZEL', 'إطارات سداسية',  '/section/puzzle',  3),
+  ('custom', 'CUSTOM ORDER',    'طلب مخصص',       '/custom-order',    4)
+on conflict (slug) do nothing;
+
+insert into settings (key, value) values
+  ('store_name',              '"MUGIWARA STORE"'::jsonb),
+  ('free_delivery_threshold', '{"amount": 0}'::jsonb),
+  ('trending_config',         '{"mode":"mixed","days":30,"limit":15}'::jsonb),
+  ('currency_label',          '"DA"'::jsonb),
+  ('colors', '{
+      "blue":"#00AEEF","red":"#E03A3E","green":"#2DBE3C","gray":"#8A8A8A",
+      "product_name":"#00A3E0","card_title":"#1B5870","page_bg":"#C8EAF9",
+      "header_pill":"rgba(0,110,160,0.45)"}'::jsonb),
+  ('fonts', '{
+      "latin":{"family":"Barlow","weight":800,"source":"google","url":null},
+      "arabic":{"family":"Abdo Logo","weight":400,"source":"file","url":"/fonts/AbdoLogo-Regular.ttf"}}'::jsonb),
+  ('color_palette', '[
+      {"name":"WHITE","name_ar":"أبيض","hex":"#FFFFFF"},
+      {"name":"BLACK","name_ar":"أسود","hex":"#111111"},
+      {"name":"RED","name_ar":"أحمر","hex":"#E03A3E"},
+      {"name":"BLUE","name_ar":"أزرق","hex":"#00AEEF"},
+      {"name":"NAVY","name_ar":"كحلي","hex":"#1B3A8C"},
+      {"name":"GREEN","name_ar":"أخضر","hex":"#2DBE3C"},
+      {"name":"YELLOW","name_ar":"أصفر","hex":"#FFD21F"},
+      {"name":"ORANGE","name_ar":"برتقالي","hex":"#F58220"},
+      {"name":"PINK","name_ar":"وردي","hex":"#F48FB1"},
+      {"name":"GRAY","name_ar":"رمادي","hex":"#8A8A8A"}]'::jsonb)
+on conflict (key) do nothing;
+
+-- Delivery rates for the 58 wilayas (PLACEHOLDER prices, edit them in the admin)
+insert into delivery_rates (wilaya_code, wilaya_name, home_price, desk_price)
+select v.code, v.name,
+  case
+    when v.code in (1,11,33,37,52,53,54,56,57,58)    then 1300
+    when v.code in (8,30,39,47,49,50,51,55)          then 900
+    when v.code in (3,4,5,7,12,14,17,20,28,32,40,45) then 800
+    else 600 end,
+  case
+    when v.code in (1,11,33,37,52,53,54,56,57,58)    then 900
+    when v.code in (8,30,39,47,49,50,51,55)          then 600
+    when v.code in (3,4,5,7,12,14,17,20,28,32,40,45) then 500
+    else 400 end
+from (values
+ (1,'Adrar'),(2,'Chlef'),(3,'Laghouat'),(4,'Oum El Bouaghi'),(5,'Batna'),(6,'Béjaïa'),
+ (7,'Biskra'),(8,'Béchar'),(9,'Blida'),(10,'Bouira'),(11,'Tamanrasset'),(12,'Tébessa'),
+ (13,'Tlemcen'),(14,'Tiaret'),(15,'Tizi Ouzou'),(16,'Alger'),(17,'Djelfa'),(18,'Jijel'),
+ (19,'Sétif'),(20,'Saïda'),(21,'Skikda'),(22,'Sidi Bel Abbès'),(23,'Annaba'),(24,'Guelma'),
+ (25,'Constantine'),(26,'Médéa'),(27,'Mostaganem'),(28,'M''Sila'),(29,'Mascara'),(30,'Ouargla'),
+ (31,'Oran'),(32,'El Bayadh'),(33,'Illizi'),(34,'Bordj Bou Arréridj'),(35,'Boumerdès'),
+ (36,'El Tarf'),(37,'Tindouf'),(38,'Tissemsilt'),(39,'El Oued'),(40,'Khenchela'),
+ (41,'Souk Ahras'),(42,'Tipaza'),(43,'Mila'),(44,'Aïn Defla'),(45,'Naâma'),
+ (46,'Aïn Témouchent'),(47,'Ghardaïa'),(48,'Relizane'),(49,'El M''Ghair'),(50,'El Meniaa'),
+ (51,'Ouled Djellal'),(52,'Bordj Badji Mokhtar'),(53,'Béni Abbès'),(54,'Timimoun'),
+ (55,'Touggourt'),(56,'Djanet'),(57,'In Salah'),(58,'In Guezzam')
+) as v(code, name)
+on conflict (wilaya_code) do nothing;
+
+-- =====================================================================
+-- 8) YOUR ADMIN ACCOUNT (the user must already exist in Authentication)
+-- =====================================================================
+insert into admin_users (user_id)
+select id from auth.users where email = 'wassimkrim581@gmail.com'
+on conflict do nothing;
+
+-- =====================================================================
+-- 9) DEMO DATA (runs only if the products table is empty)
+-- =====================================================================
+do $$
+declare
+  c_anime uuid; c_poster uuid; c_puzzle uuid;
+begin
+  insert into categories (slug, name, name_ar, section, sort_order) values
+    ('anime', 'ANIME', 'أنمي',   'mugs', 1),
+    ('gift',  'GIFT',  'هدايا',  'mugs', 2),
+    ('serie', 'SERIE', 'مسلسلات','mugs', 3),
+    ('clubs', 'CLUBS', 'أندية',  'mugs', 4),
+    ('games', 'GAMES', 'ألعاب',  'mugs', 5),
+    ('comics','COMICS','كوميكس', 'mugs', 6),
+    ('poster-anime', 'ANIME', 'أنمي', 'poster', 1),
+    ('puzzle-anime', 'ANIME', 'أنمي', 'puzzle', 1)
+  on conflict (slug) do nothing;
+
+  select id into c_anime  from categories where slug = 'anime';
+  select id into c_poster from categories where slug = 'poster-anime';
+  select id into c_puzzle from categories where slug = 'puzzle-anime';
+
+  insert into sub_filters (category_id, name, sort_order)
+  select c_anime, v.name, v.ord
+  from (values ('One Piece',1),('Naruto',2),('Dragon Ball',3),('Attack on Titan',4),
+               ('Demon Slayer',5),('Jujutsu Kaisen',6),('My Hero Academia',7),('Bleach',8)) as v(name, ord)
+  where not exists (select 1 from sub_filters s where s.category_id = c_anime and s.name = v.name);
+
+  insert into product_types (name, name_ar, section, sort_order)
+  select v.name, v.name_ar, 'mugs', v.ord
+  from (values ('MUG','كوب',1),('MUG MAGIC','كوب سحري',2),('MUG MAGIC 2 PHASES','كوب سحري مرحلتين',3)) as v(name, name_ar, ord)
+  where not exists (select 1 from product_types t where t.name = v.name and t.section = 'mugs');
+
+  if not exists (select 1 from products) then
+    with sf as (
+      select id, name, row_number() over (order by sort_order, name) - 1 as rn
+      from sub_filters where category_id = c_anime
+    ),
+    pt as (
+      select id, row_number() over (order by sort_order) - 1 as rn
+      from product_types where section = 'mugs'
+    )
+    insert into products (name, price, old_price, category_id, sub_filter_id, product_type_id,
+                          section, description, is_trending, sort_order)
+    select 'MUG ' || upper(sf.name) || ' ' || lpad(g::text, 3, '0'),
+           case when pt.rn = 0 then 1200 when pt.rn = 1 then 1500 else 1800 end,
+           case when g % 3 = 0 then
+             (case when pt.rn = 0 then 1400 when pt.rn = 1 then 1700 else 2000 end)
+           end,
+           c_anime, sf.id, pt.id, 'mugs',
+           'كوب مطبوع بجودة عالية. السعة 330 مل. يتحمل الغسل والتسخين.',
+           (g % 4 = 0), g
+    from generate_series(1, 30) g
+    join sf on sf.rn = (g - 1) % (select count(*) from sf)
+    join pt on pt.rn = (g - 1) % (select count(*) from pt);
+
+    insert into products (name, price, category_id, section, description, sort_order)
+    select 'POSTER ANIME ' || lpad(g::text, 3, '0'), 2500, c_poster, 'poster',
+           'إطار بوستر بجودة عالية.', g
+    from generate_series(1, 8) g;
+
+    insert into products (name, price, category_id, section, description, sort_order)
+    select 'INFINITE PUZZEL ' || lpad(g::text, 3, '0'), 6500, c_puzzle, 'puzzle',
+           'إطارات سداسية قابلة للتركيب بأشكال مختلفة.', g
+    from generate_series(1, 4) g;
+  end if;
+end $$;
+
+-- =====================================================================
+-- 10) CHECK (expected: 4, 58, 7, 2, 1, 42, 8, 8)
+-- =====================================================================
+select
+  (select count(*) from sections)        as sections,
+  (select count(*) from delivery_rates)  as wilayas,
+  (select count(*) from settings)        as settings,
+  (select count(*) from storage.buckets
+     where id in ('site-images','custom-designs')) as buckets,
+  (select count(*) from admin_users)     as admins,
+  (select count(*) from products)        as products,
+  (select count(*) from categories)      as categories,
+  (select count(*) from sub_filters)     as anime_names;

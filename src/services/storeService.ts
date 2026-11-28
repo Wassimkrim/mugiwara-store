@@ -35,6 +35,7 @@ export interface StorefrontSnapshot {
   products: Product[];
   deliveryRates: DeliveryRate[];
   usingDemoFallback: boolean;
+  sectionsError?: string | null;
 }
 
 function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSettings {
@@ -60,7 +61,36 @@ function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSetti
         break;
       case 'colors':
         if (val && typeof val === 'object') {
-          merged.colors = { ...merged.colors, ...(val as StoreSettings['colors']) };
+          const raw = val as Record<string, unknown>;
+          const mapped: Partial<StoreSettings['colors']> = {};
+          const str = (k: string) => (typeof raw[k] === 'string' && raw[k] ? (raw[k] as string) : undefined);
+          mapped.blue_primary = str('blue_primary') ?? str('blue');
+          mapped.red_accent = str('red_accent') ?? str('red');
+          mapped.green_accent = str('green_accent') ?? str('green');
+          mapped.gray_btn = str('gray_btn') ?? str('gray');
+          mapped.product_title = str('product_title') ?? str('product_name');
+          mapped.section_teal = str('section_teal') ?? str('card_title');
+          mapped.bg_pale = str('bg_pale') ?? str('page_bg');
+          mapped.header_pill_color = str('header_pill_color');
+          if (typeof raw.header_pill_opacity === 'number') {
+            mapped.header_pill_opacity = raw.header_pill_opacity;
+          } else if (typeof raw.header_pill === 'string') {
+            const m = raw.header_pill.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)(?:\s*,\s*([\d.]+))?\s*\)/i);
+            if (m) {
+              const toHex = (n: string) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0');
+              if (!mapped.header_pill_color) {
+                mapped.header_pill_color = `#${toHex(m[1])}${toHex(m[2])}${toHex(m[3])}`;
+              }
+              if (m[4] !== undefined) {
+                const alpha = Number(m[4]);
+                if (!Number.isNaN(alpha)) mapped.header_pill_opacity = alpha;
+              }
+            }
+          }
+          const cleanEntries = Object.fromEntries(
+            Object.entries(mapped).filter(([, v]) => v !== undefined)
+          ) as Partial<StoreSettings['colors']>;
+          merged.colors = { ...merged.colors, ...cleanEntries };
         }
         break;
       case 'color_palette':
@@ -232,6 +262,26 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
       supabase.from('delivery_rates').select('*').eq('enabled', true).order('wilaya_code', { ascending: true }),
     ]);
 
+    const queryResults = [
+      ['settings', settingsRes.error],
+      ['categories', categoriesRes.error],
+      ['sub_filters', subFiltersRes.error],
+      ['product_types', productTypesRes.error],
+      ['sections', sectionsRes.error],
+      ['hero_slides', heroSlidesRes.error],
+      ['products', productsRes.error],
+      ['delivery_rates', deliveryRes.error],
+    ] as const;
+
+    for (const [tbl, qErr] of queryResults) {
+      if (qErr) {
+        console.error(`[Supabase ${tbl} Error]`, {
+          code: qErr.code,
+          message: qErr.message,
+        });
+      }
+    }
+
     const settingsRows = settingsRes.data || [];
     const categories = (categoriesRes.data as Category[]) || [];
     const subFilters = (subFiltersRes.data as SubFilter[]) || [];
@@ -239,9 +289,19 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
     const sections = (sectionsRes.data as SectionItem[]) || [];
     const heroSlides = (heroSlidesRes.data as HeroSlide[]) || [];
     const products = (productsRes.data as Product[]) || [];
-    const deliveryRates = (deliveryRes.data as DeliveryRate[]) || [];
+    const deliveryRates = ((deliveryRes.data as Array<Record<string, unknown>>) || []).map((r) => ({
+      wilaya_code: String(r.wilaya_code ?? '').padStart(2, '0'),
+      wilaya_name: String(r.wilaya_name ?? ''),
+      home_price: Number(r.home_price ?? 0),
+      desk_price: Number(r.desk_price ?? 0),
+      enabled: Boolean(r.enabled ?? true),
+    })) as DeliveryRate[];
 
     const hasRealCatalog = products.length > 0 || categories.length > 0;
+
+    const sectionsErrStr = sectionsRes.error
+      ? `${sectionsRes.error.code || 'sections_error'}: ${sectionsRes.error.message}`
+      : null;
 
     return {
       settings: settingsRows.length > 0 ? mergeSettings(settingsRows) : DEFAULT_STORE_SETTINGS,
@@ -253,9 +313,11 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
       products: hasRealCatalog ? products : DEMO_PRODUCTS,
       deliveryRates: deliveryRates.length > 0 ? deliveryRates : DEMO_DELIVERY_RATES,
       usingDemoFallback: !hasRealCatalog,
+      sectionsError: sectionsErrStr,
     };
   } catch (err) {
-    console.warn('Failed to load Supabase storefront snapshot, falling back to demo data:', err);
+    const errMsg = err instanceof Error ? err.message : String(err);
+    console.error('[Supabase Storefront Snapshot Error]', { code: 'snapshot_error', message: errMsg });
     return {
       settings: DEFAULT_STORE_SETTINGS,
       categories: DEMO_CATEGORIES,
@@ -266,6 +328,7 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
       products: DEMO_PRODUCTS,
       deliveryRates: DEMO_DELIVERY_RATES,
       usingDemoFallback: true,
+      sectionsError: `snapshot_error: ${errMsg}`,
     };
   }
 }
@@ -356,11 +419,24 @@ export async function checkCouponRpc(
     const obj = data as Record<string, unknown>;
     const valid = Boolean(obj.valid);
     if (!valid) {
+      const reason = String(obj.reason || obj.error || obj.message || 'invalid_coupon');
+      if (reason === 'min_order') {
+        const minOrder = Number(obj.min_order ?? 0);
+        return {
+          valid: false,
+          code: cleanCode,
+          discount: 0,
+          message:
+            minOrder > 0
+              ? `الطلب أقل من الحد الأدنى للكود (${minOrder} DA)`
+              : 'الطلب أقل من الحد الأدنى للكود',
+        };
+      }
       return {
         valid: false,
         code: cleanCode,
         discount: 0,
-        message: mapOrderRpcError(String(obj.error || obj.message || 'invalid_coupon')),
+        message: mapOrderRpcError(reason === 'invalid' ? 'invalid_coupon' : reason),
       };
     }
     const type = obj.type as CouponType | undefined;

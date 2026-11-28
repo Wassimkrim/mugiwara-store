@@ -150,6 +150,10 @@ export async function fetchAdminProductStats(days: number): Promise<ProductStatR
     sort_order: Number(row.sort_order ?? 1),
     views: Number(row.views ?? 0),
     cart_adds: Number(row.cart_adds ?? row.carts ?? 0),
-    total_events: Number(row.total_events ?? row.total ?? 0),
+    total_events: Number(
+      row.total_events ??
+        row.total ??
+        Number(row.views ?? 0) + Number(row.cart_adds ?? row.carts ?? 0)
+    ),
   }));
 }

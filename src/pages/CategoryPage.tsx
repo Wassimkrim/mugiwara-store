@@ -33,7 +33,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
   const [selectedSubFilterId, setSelectedSubFilterId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(12);
-  const [trendingVisible, setTrendingVisible] = useState(9);
+  const [trendingVisible, setTrendingVisible] = useState(10);
   const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
 
   useEffect(() => {
@@ -66,6 +66,12 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
       window.clearInterval(intervalId);
     };
   }, [sectionMode, activeCategory?.id]);
+
+  const visibleCategories = useMemo(() => {
+    const targetSection = sectionMode || activeCategory?.section || 'mugs';
+    const filtered = categories.filter((c) => !c.section || c.section === targetSection);
+    return filtered.length > 0 ? filtered : categories;
+  }, [categories, sectionMode, activeCategory?.section]);
 
   const categorySubFilters = useMemo(() => {
     if (!activeCategory) return [];
@@ -116,7 +122,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             ref={catScrollRef}
             className="flex items-center gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar pr-5"
           >
-            {categories.map((cat) => {
+            {visibleCategories.map((cat) => {
               const isActive = !sectionMode && activeCategory?.id === cat.id;
               return (
                 <button
@@ -225,7 +231,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3.5">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
             {filteredProducts.slice(0, visibleCount).map((product, index) => (
               <ProductCard key={product.id} product={product} index={index} />
             ))}
@@ -248,7 +254,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             {settings.interface_texts?.trending_title || 'TRENDING'}
           </h2>
 
-          <div className="grid grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3.5">
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
             {trendingProducts.slice(0, trendingVisible).map((product, index) => (
               <ProductCard key={product.id} product={product} index={index} />
             ))}
@@ -256,7 +262,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
           <LoadMorePill
             visible={trendingVisible < trendingProducts.length}
-            onClick={() => setTrendingVisible((c) => c + 9)}
+            onClick={() => setTrendingVisible((c) => c + 10)}
           />
         </section>
       )}

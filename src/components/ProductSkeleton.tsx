@@ -1,6 +1,6 @@
 export default function ProductGridSkeleton({ count = 6 }: { count?: number }) {
   return (
-    <div className="grid grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+    <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
       {Array.from({ length: count }).map((_, idx) => (
         <div
           key={idx}

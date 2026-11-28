@@ -29,7 +29,7 @@ export default function ProductDetailPage() {
   const [colorImageOverride, setColorImageOverride] = useState<string | null>(null);
   const [selectedColor, setSelectedColor] = useState<ProductColor | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
-  const [relatedLimit, setRelatedLimit] = useState(9);
+  const [relatedLimit, setRelatedLimit] = useState(10);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
   const productColors = useMemo(
@@ -334,7 +334,7 @@ export default function ProductDetailPage() {
           {settings.interface_texts?.may_you_like_title || 'MAY YOU LIKE'}
         </h2>
 
-        <div className="grid grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3.5">
+        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
           {relatedProducts.slice(0, relatedLimit).map((item, idx) => (
             <ProductCard key={item.id} product={item} index={idx} />
           ))}
@@ -342,7 +342,7 @@ export default function ProductDetailPage() {
 
         <LoadMorePill
           visible={relatedLimit < relatedProducts.length}
-          onClick={() => setRelatedLimit((n) => n + 9)}
+          onClick={() => setRelatedLimit((n) => n + 10)}
         />
       </section>
 

@@ -214,7 +214,7 @@ export default function CustomOrderPage() {
               items={[{ product_id: `custom-${itemType}`, qty, name: `CUSTOM ${typeLabel}` }]}
               isCustom={true}
               customDesignUrls={uploadedPaths}
-              extraNotesPrefix={`النوع: ${typeLabel}${designNote ? ` | الوصف: ${designNote}` : ''}`}
+              extraNotesPrefix={`طلب مخصص | النوع: ${typeLabel} | الكمية: ${qty}${designNote ? ` | الوصف: ${designNote}` : ''}`}
               validateBeforeSubmit={() => {
                 if (uploadedPaths.length === 0 && !designNote.trim()) {
                   return 'يرجى رفع صورة التصميم أو كتابة تفاصيل الطلب المخصص.';

@@ -17,6 +17,7 @@ export default function HomePage() {
     categories,
     productTypes,
     heroSlides,
+    products,
     loading,
   } = useStore();
   const prefersReducedMotion = useReducedMotion();
@@ -25,7 +26,7 @@ export default function HomePage() {
   const [promoIdx, setPromoIdx] = useState(0);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
-  const [visibleCount, setVisibleCount] = useState(15);
+  const [visibleCount, setVisibleCount] = useState(14);
   const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
 
@@ -114,6 +115,11 @@ export default function HomePage() {
     }
   }, [activeHeroSlides.length, slideIdx]);
 
+  const mugsCategories = useMemo(() => {
+    const filtered = categories.filter((c) => !c.section || c.section === 'mugs');
+    return filtered.length > 0 ? filtered : categories;
+  }, [categories]);
+
   const mugsProductTypes = useMemo(() => {
     const filtered = productTypes.filter((pt) => pt.section === 'mugs');
     return filtered.length > 0 ? filtered : productTypes.slice(0, 3);
@@ -121,10 +127,14 @@ export default function HomePage() {
 
   const trendingOrFilteredProducts = useMemo(() => {
     if (selectedTypeId) {
+      const fromCatalog = products.filter(
+        (p) => p.active && p.section === 'mugs' && p.product_type_id === selectedTypeId
+      );
+      if (fromCatalog.length > 0) return fromCatalog;
       return trendingProducts.filter((p) => p.product_type_id === selectedTypeId);
     }
     return trendingProducts;
-  }, [trendingProducts, selectedTypeId]);
+  }, [trendingProducts, products, selectedTypeId]);
 
   const visibleProducts = trendingOrFilteredProducts.slice(0, visibleCount);
   const hasMore = visibleCount < trendingOrFilteredProducts.length;
@@ -230,7 +240,7 @@ export default function HomePage() {
           style={{ backgroundColor: 'var(--color-pill-dark)' }}
         >
           <div className="flex items-center justify-between lg:justify-around gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar">
-            {categories.map((cat) => (
+            {mugsCategories.map((cat) => (
               <motion.div
                 key={cat.id}
                 whileHover={prefersReducedMotion ? undefined : { scale: 1.07 }}
@@ -353,7 +363,7 @@ export default function HomePage() {
           {loading || trendingLoading ? (
             <ProductGridSkeleton count={6} />
           ) : (
-            <div className="grid grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3.5">
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
               {visibleProducts.map((product, index) => (
                 <ProductCard key={product.id} product={product} index={index} />
               ))}
@@ -362,7 +372,7 @@ export default function HomePage() {
 
           <LoadMorePill
             visible={hasMore}
-            onClick={() => setVisibleCount((c) => c + 15)}
+            onClick={() => setVisibleCount((c) => c + 14)}
           />
         </section>
       )}

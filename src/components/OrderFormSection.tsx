@@ -196,11 +196,13 @@ export default function OrderFormSection({
         desk_name: deliveryType === 'desk' ? deskName.trim() : undefined,
         notes: combinedNotes || undefined,
         coupon_code: appliedCoupon?.valid ? appliedCoupon.code : undefined,
-        items: effectiveItems.map((i) => ({
-          product_id: i.product_id,
-          qty: i.qty,
-          ...(i.color ? { color: i.color } : {}),
-        })),
+        items: isCustom
+          ? []
+          : effectiveItems.map((i) => ({
+              product_id: i.product_id,
+              qty: i.qty,
+              ...(i.color ? { color: i.color } : {}),
+            })),
         is_custom: isCustom,
         custom_design_urls: customDesignUrls.length > 0 ? customDesignUrls : undefined,
       });

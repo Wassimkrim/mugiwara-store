@@ -1,4 +1,4 @@
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
 import {
   DEFAULT_STORE_SETTINGS,
   DEMO_CATEGORIES,
@@ -28,13 +28,12 @@ import { convertImageToWebP } from '../utils/imageWebp';
 import { setAdminTrackingBypass } from './products';
 
 export async function adminSignIn(email: string, password: string) {
-  if (!isSupabaseConfigured || !supabase) {
-    throw new Error('يرجى ربط Supabase أولاً عبر متغيرات البيئة (VITE_SUPABASE_URL و VITE_SUPABASE_ANON_KEY).');
-  }
-
   const { data, error } = await supabase.auth.signInWithPassword({ email, password });
   if (error || !data.user) {
-    throw new Error('البريد الإلكتروني أو كلمة المرور غير صحيحة.');
+    const code = error?.code || 'auth_error';
+    const message = error?.message || 'Unknown authentication error';
+    console.error('[Supabase Admin Login Error]', { code, message });
+    throw new Error(`فشل تسجيل الدخول (${code}: ${message})`);
   }
 
   const { data: adminRow, error: adminErr } = await supabase
@@ -43,10 +42,24 @@ export async function adminSignIn(email: string, password: string) {
     .eq('user_id', data.user.id)
     .maybeSingle();
 
-  if (adminErr || !adminRow) {
+  if (adminErr) {
+    console.error('[Supabase admin_users Query Error]', {
+      code: adminErr.code,
+      message: adminErr.message,
+    });
     setAdminTrackingBypass(false);
     await supabase.auth.signOut();
-    throw new Error('ليس لديك صلاحية');
+    throw new Error(`ليس لديك صلاحية (${adminErr.code || 'db_error'}: ${adminErr.message})`);
+  }
+
+  if (!adminRow) {
+    console.error('[Supabase Admin Access Denied]', {
+      code: 'not_admin_user',
+      message: `User ${data.user.id} not found in admin_users`,
+    });
+    setAdminTrackingBypass(false);
+    await supabase.auth.signOut();
+    throw new Error('ليس لديك صلاحية (not_admin_user: المستخدم غير مضاف في جدول admin_users)');
   }
 
   setAdminTrackingBypass(true);
@@ -54,21 +67,31 @@ export async function adminSignIn(email: string, password: string) {
 }
 
 export async function checkCurrentAdminSession() {
-  if (!isSupabaseConfigured || !supabase) return null;
-  const { data } = await supabase.auth.getSession();
+  const { data, error } = await supabase.auth.getSession();
+  if (error) {
+    console.error('[Supabase Session Error]', { code: error.code, message: error.message });
+    setAdminTrackingBypass(false);
+    return null;
+  }
   const user = data.session?.user;
   if (!user) {
     setAdminTrackingBypass(false);
     return null;
   }
 
-  const { data: adminRow } = await supabase
+  const { data: adminRow, error: adminErr } = await supabase
     .from('admin_users')
     .select('user_id')
     .eq('user_id', user.id)
     .maybeSingle();
 
-  if (!adminRow) {
+  if (adminErr || !adminRow) {
+    if (adminErr) {
+      console.error('[Supabase admin_users Session Check Error]', {
+        code: adminErr.code,
+        message: adminErr.message,
+      });
+    }
     setAdminTrackingBypass(false);
     await supabase.auth.signOut();
     return null;
@@ -79,15 +102,11 @@ export async function checkCurrentAdminSession() {
 
 export async function adminSignOut() {
   setAdminTrackingBypass(false);
-  if (!supabase) return;
   await supabase.auth.signOut();
 }
 
 export async function uploadSiteImage(file: File, folder = 'general'): Promise<string> {
   const webp = await convertImageToWebP(file, 1600, 0.82);
-  if (!isSupabaseConfigured || !supabase) {
-    throw new Error('Supabase غير مهيأ.');
-  }
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
   const { error } = await supabase.storage
     .from('site-images')
@@ -98,9 +117,6 @@ export async function uploadSiteImage(file: File, folder = 'general'): Promise<s
 }
 
 export async function uploadFontAsset(file: File, folder = 'fonts'): Promise<string> {
-  if (!isSupabaseConfigured || !supabase) {
-    throw new Error('Supabase غير مهيأ.');
-  }
   const ext = file.name.split('.').pop() || 'ttf';
   const path = `${folder}/${Date.now()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
   const { error } = await supabase.storage
@@ -137,14 +153,13 @@ const SITE_IMAGE_FOLDERS = [
 ];
 
 export async function listSiteImages(): Promise<SiteImageFile[]> {
-  if (!isSupabaseConfigured || !supabase) return [];
   const results: SiteImageFile[] = [];
   const seen = new Set<string>();
 
   await Promise.all(
     SITE_IMAGE_FOLDERS.map(async (folder) => {
       try {
-        const { data, error } = await supabase!.storage.from('site-images').list(folder, {
+        const { data, error } = await supabase.storage.from('site-images').list(folder, {
           limit: 100,
           sortBy: { column: 'created_at', order: 'desc' },
         });
@@ -158,7 +173,7 @@ export async function listSiteImages(): Promise<SiteImageFile[]> {
           const fullPath = folder ? `${folder}/${item.name}` : item.name;
           if (seen.has(fullPath)) continue;
           seen.add(fullPath);
-          const { data: pub } = supabase!.storage.from('site-images').getPublicUrl(fullPath);
+          const { data: pub } = supabase.storage.from('site-images').getPublicUrl(fullPath);
           results.push({
             name: item.name,
             path: fullPath,
@@ -176,13 +191,12 @@ export async function listSiteImages(): Promise<SiteImageFile[]> {
 }
 
 export async function deleteSiteImageByPath(path: string): Promise<void> {
-  if (!isSupabaseConfigured || !supabase) throw new Error('Supabase غير مهيأ.');
   const { error } = await supabase.storage.from('site-images').remove([path]);
   if (error) throw new Error(error.message);
 }
 
 export async function getSignedCustomDesignUrls(paths: string[]): Promise<string[]> {
-  if (!supabase || paths.length === 0) return [];
+  if (paths.length === 0) return [];
   const results: string[] = [];
   for (const path of paths) {
     if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:')) {
@@ -200,7 +214,6 @@ export async function getSignedCustomDesignUrls(paths: string[]): Promise<string
 }
 
 export async function fetchAllAdminData() {
-  if (!supabase) throw new Error('Supabase غير متصل');
   const [
     productsRes,
     categoriesRes,
@@ -230,7 +243,13 @@ export async function fetchAllAdminData() {
     productTypes: (productTypesRes.data as ProductType[]) || [],
     sections: (sectionsRes.data as SectionItem[]) || [],
     heroSlides: (heroSlidesRes.data as HeroSlide[]) || [],
-    deliveryRates: (deliveryRes.data as DeliveryRate[]) || [],
+    deliveryRates: ((deliveryRes.data as Array<Record<string, unknown>>) || []).map((r) => ({
+      wilaya_code: String(r.wilaya_code ?? '').padStart(2, '0'),
+      wilaya_name: String(r.wilaya_name ?? ''),
+      home_price: Number(r.home_price ?? 0),
+      desk_price: Number(r.desk_price ?? 0),
+      enabled: Boolean(r.enabled ?? true),
+    })) as DeliveryRate[],
     orders: (ordersRes.data as Order[]) || [],
     coupons: (couponsRes.data as Coupon[]) || [],
   };
@@ -400,8 +419,10 @@ export async function deleteCoupon(id: string) {
 }
 
 export async function updateDeliveryRate(rate: DeliveryRate) {
-  if (!supabase) throw new Error('Supabase غير متصل');
-  const { error } = await supabase.from('delivery_rates').upsert(rate);
+  const { error } = await supabase.from('delivery_rates').upsert({
+    ...rate,
+    wilaya_code: Number(rate.wilaya_code),
+  });
   if (error) throw new Error(error.message);
 }
 
@@ -447,6 +468,7 @@ export async function seedDemoDataToSupabase() {
           name: cat.name,
           name_ar: cat.name_ar,
           image_url: cat.image_url,
+          section: cat.section || 'mugs',
           sort_order: cat.sort_order,
           active: cat.active,
         },
@@ -542,9 +564,10 @@ export async function seedDemoDataToSupabase() {
   if (prodErr) throw new Error(`Products: ${prodErr.message}`);
 
   // 7. Delivery rates (58 wilayas)
-  const { error: delErr } = await supabase
-    .from('delivery_rates')
-    .upsert(DEMO_DELIVERY_RATES, { onConflict: 'wilaya_code' });
+  const { error: delErr } = await supabase.from('delivery_rates').upsert(
+    DEMO_DELIVERY_RATES.map((r) => ({ ...r, wilaya_code: Number(r.wilaya_code) })),
+    { onConflict: 'wilaya_code' }
+  );
   if (delErr) throw new Error(`Delivery: ${delErr.message}`);
 
   // 8. Default settings

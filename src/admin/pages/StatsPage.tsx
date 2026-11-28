@@ -94,7 +94,13 @@ export default function StatsPage({
   }, [orders]);
 
   const topViewed = useMemo(() => {
-    if (productStats.length > 0) return productStats.slice(0, 5);
+    if (productStats.length > 0) {
+      const imgMap = new Map(products.map((p) => [p.id, p.images]));
+      return productStats.slice(0, 5).map((row) => ({
+        ...row,
+        images: row.images && row.images.length > 0 ? row.images : imgMap.get(row.product_id) || [],
+      }));
+    }
     return products.slice(0, 5).map((p) => ({
       product_id: p.id,
       name: p.name,
