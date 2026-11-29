@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Edit3, Plus, Save, Trash2 } from 'lucide-react';
 import ConfirmDialog from '../components/ConfirmDialog';
 import ImageUploader from '../components/ImageUploader';
+import NumberInput from '../components/NumberInput';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
 import {
@@ -125,14 +126,13 @@ export default function HeroPage({
             <label className="block font-arabic text-xs text-slate-600 mb-1">
               مدة العرض لكل شريحة (ثانية)
             </label>
-            <input
-              type="number"
+            <NumberInput
               min={2}
               max={30}
-              step={0.5}
-              dir="ltr"
+              allowDecimal
+              emptyFallback={4.5}
               value={intervalSec}
-              onChange={(e) => setIntervalSec(Number(e.target.value))}
+              onValueChange={(v) => setIntervalSec(v ?? 4.5)}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
             />
           </div>

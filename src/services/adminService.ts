@@ -19,7 +19,10 @@ import type {
   Product,
   ProductColor,
   ProductSection,
+  ProductSizeOption,
   ProductType,
+  ProductVariant,
+  PuzzleConfig,
   SectionItem,
   StoreSettings,
   SubFilter,
@@ -362,6 +365,125 @@ export async function applyColorsToProducts(ids: string[], colors: ProductColor[
   if (error) throw new Error(error.message);
 }
 
+export async function applyVariantsToProducts(
+  ids: string[],
+  variants: ProductVariant[],
+  section: ProductSection = 'mugs'
+) {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  if (ids.length === 0) return;
+  const sanitized = variants.map((v) => ({
+    type_id: v.type_id,
+    extra: Math.max(0, Number(v.extra) || 0),
+    in_stock: Boolean(v.in_stock),
+  }));
+  const { error } = await supabase
+    .from('products')
+    .update({ variants: sanitized })
+    .in('id', ids)
+    .eq('section', section);
+  if (error) throw new Error(error.message);
+}
+
+export async function applySizesToProducts(ids: string[], sizes: ProductSizeOption[]) {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  if (ids.length === 0) return;
+  const sanitized = sizes
+    .filter((s) => s.name.trim())
+    .map((s) => ({
+      name: s.name.trim(),
+      extra: Math.max(0, Number(s.extra) || 0),
+      in_stock: s.in_stock !== false,
+    }));
+  const { error } = await supabase
+    .from('products')
+    .update({ sizes: sanitized })
+    .in('id', ids)
+    .eq('section', 'poster');
+  if (error) throw new Error(error.message);
+}
+
+export async function bulkUpdateProductSize(
+  productsList: Product[],
+  ids: string[],
+  sizeName: string,
+  action: 'add' | 'remove'
+): Promise<number> {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  const cleanName = sizeName.trim();
+  if (!cleanName || ids.length === 0) return 0;
+
+  const targetPosters = productsList.filter((p) => ids.includes(p.id) && p.section === 'poster');
+  let updatedCount = 0;
+
+  for (const prod of targetPosters) {
+    const current = Array.isArray(prod.sizes) ? prod.sizes : [];
+    let next: ProductSizeOption[] | null = null;
+    const exists = current.some((s) => s.name.trim().toLowerCase() === cleanName.toLowerCase());
+
+    if (action === 'add') {
+      if (!exists) {
+        next = [...current, { name: cleanName, extra: 0, in_stock: true }];
+      }
+    } else if (exists) {
+      next = current.filter((s) => s.name.trim().toLowerCase() !== cleanName.toLowerCase());
+    }
+
+    if (next !== null) {
+      const { error } = await supabase
+        .from('products')
+        .update({ sizes: next })
+        .eq('id', prod.id);
+      if (error) throw new Error(error.message);
+      updatedCount += 1;
+    }
+  }
+
+  return updatedCount;
+}
+
+export async function bulkUpdateProductVariantType(
+  productsList: Product[],
+  ids: string[],
+  typeId: string,
+  action: 'add' | 'remove',
+  targetSection?: ProductSection
+): Promise<number> {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  if (!typeId || ids.length === 0) return 0;
+
+  const targetProducts = productsList.filter(
+    (p) => ids.includes(p.id) && (targetSection ? p.section === targetSection : p.section === 'mugs' || p.section === 'poster')
+  );
+  let updatedCount = 0;
+
+  for (const prod of targetProducts) {
+    const current = Array.isArray(prod.variants) ? prod.variants : [];
+    let next: ProductVariant[] | null = null;
+
+    if (action === 'add') {
+      if (!current.some((v) => v.type_id === typeId)) {
+        next = [...current, { type_id: typeId, extra: 0, in_stock: true }];
+      }
+    } else {
+      if (current.some((v) => v.type_id === typeId)) {
+        next = current.filter((v) => v.type_id !== typeId);
+      }
+    }
+
+    if (next !== null) {
+      const { error } = await supabase
+        .from('products')
+        .update({ variants: next })
+        .eq('id', prod.id);
+      if (error) throw new Error(error.message);
+      updatedCount += 1;
+    }
+  }
+
+  return updatedCount;
+}
+
 export async function applyBulkDiscountRpc(params: {
   percent: number;
   section?: ProductSection | null;
@@ -438,6 +560,15 @@ export async function saveSettingKey(key: string, value: unknown) {
     .from('settings')
     .upsert({ key, value }, { onConflict: 'key' });
   if (error) throw new Error(error.message);
+}
+
+export async function savePuzzleConfig(config: PuzzleConfig) {
+  await saveSettingKey('puzzle_config', config);
+}
+
+export async function saveFrameSizes(sizes: string[]) {
+  const cleaned = sizes.map((s) => s.trim()).filter(Boolean);
+  await saveSettingKey('frame_sizes', cleaned);
 }
 
 export async function seedDemoDataToSupabase() {

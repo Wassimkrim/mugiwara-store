@@ -86,6 +86,20 @@ export interface ColorPaletteItem {
   hex: string;
 }
 
+export interface ProductVariant {
+  type_id: string;
+  extra: number;
+  in_stock: boolean;
+  image?: string | null;
+}
+
+export interface ProductSizeOption {
+  name: string;
+  extra: number;
+  in_stock: boolean;
+  image?: string | null;
+}
+
 export interface Product {
   id: string;
   name: string;
@@ -93,6 +107,8 @@ export interface Product {
   old_price: number | null;
   images: string[];
   colors?: ProductColor[];
+  variants?: ProductVariant[];
+  sizes?: ProductSizeOption[];
   category_id: string;
   sub_filter_id: string | null;
   product_type_id: string | null;
@@ -130,15 +146,49 @@ export interface Coupon {
   created_at?: string;
 }
 
+export interface PuzzleTier {
+  min: number;
+  percent: number;
+}
+
+export interface PuzzleConfig {
+  slots: number;
+  rows: number[];
+  price: number;
+  tiers: PuzzleTier[];
+  custom_extra: number;
+}
+
+export type PuzzleCell =
+  | { slot: number; product_id: string }
+  | { slot: number; custom_path: string };
+
+export interface PuzzleSummary {
+  cellCount: number;
+  customCount: number;
+  baseTotal: number;
+  discountPercent: number;
+  finalTotal: number;
+}
+
 export interface OrderItemPayload {
-  product_id: string;
+  kind?: 'product' | 'puzzle';
+  product_id?: string;
   qty: number;
   color?: string;
   color_ar?: string;
   color_hex?: string;
+  type_id?: string;
+  type_name?: string;
+  extra?: number;
   name?: string;
   price?: number;
   image?: string;
+  size?: string;
+  cells?: PuzzleCell[];
+  puzzle_summary?: PuzzleSummary;
+  discount_percent?: number;
+  custom_count?: number;
 }
 
 export interface Order {
@@ -242,6 +292,9 @@ export interface StoreSettings {
     amount: number;
   };
   trending_config?: TrendingConfig;
+  puzzle_config?: PuzzleConfig;
+  frame_sizes?: string[];
+  font_scale?: number;
   interface_texts: {
     categories_title: string;
     products_title: string;
@@ -256,9 +309,21 @@ export interface StoreSettings {
 }
 
 export interface CartItem {
+  kind?: 'product' | 'puzzle';
   product: Product;
   qty: number;
   color?: string;
   color_ar?: string;
   color_hex?: string;
+  type_id?: string;
+  type_name?: string;
+  type_extra?: number;
+  type_image?: string;
+  size?: string;
+  size_extra?: number;
+  size_image?: string;
+  puzzle_id?: string;
+  puzzle_cells?: PuzzleCell[];
+  puzzle_price?: number;
+  puzzle_summary?: PuzzleSummary;
 }

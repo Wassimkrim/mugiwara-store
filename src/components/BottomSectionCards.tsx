@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
+import { optimizeStorageUrl } from '../lib/media';
 
 interface BottomSectionCardsProps {
   includeMugs?: boolean;
@@ -49,7 +50,7 @@ export default function BottomSectionCards({ includeMugs = false }: BottomSectio
             >
               {sec.image_url ? (
                 <img
-                  src={sec.image_url}
+                  src={optimizeStorageUrl(sec.image_url, { width: 800, quality: 78 })}
                   alt={`${sec.title_en} - ${sec.title_ar}`}
                   loading="lazy"
                   referrerPolicy="no-referrer"

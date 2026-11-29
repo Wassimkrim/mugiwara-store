@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
+import { optimizeStorageUrl } from '../lib/media';
 
 export default function HeroBanner() {
   const { settings, heroSlides } = useStore();
@@ -74,7 +75,7 @@ export default function HeroBanner() {
               {slide.image_url ? (
                 <Link to={slide.link || '/'} className="block h-full w-full">
                   <img
-                    src={slide.image_url}
+                    src={optimizeStorageUrl(slide.image_url, { width: 1600, quality: 80 })}
                     alt={settings.store_name || 'MUGIWARA STORE'}
                     loading={sIdx === 0 ? 'eager' : 'lazy'}
                     {...(sIdx === 0 ? { fetchPriority: 'high' } : {})}

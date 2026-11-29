@@ -7,6 +7,7 @@ import {
   Flame,
   FolderOpen,
   FolderTree,
+  Hexagon,
   Image as ImageIcon,
   Layers,
   Loader2,
@@ -18,6 +19,7 @@ import {
   Palette,
   Percent,
   Phone,
+  Ruler,
   Settings,
   ShoppingBag,
   Tag,
@@ -49,6 +51,8 @@ import StatsPage from './pages/StatsPage';
 import ProductsPage from './pages/ProductsPage';
 import CategoriesPage from './pages/CategoriesPage';
 import ProductTypesPage from './pages/ProductTypesPage';
+import FrameSizesPage from './pages/FrameSizesPage';
+import PuzzleAdminPage from './pages/PuzzleAdminPage';
 import SectionsPage from './pages/SectionsPage';
 import HeroPage from './pages/HeroPage';
 import PromoPage from './pages/PromoPage';
@@ -78,7 +82,9 @@ const NAV_GROUPS: NavGroup[] = [
     items: [
       { path: '/admin/products', label: 'المنتجات', icon: Package },
       { path: '/admin/categories', label: 'الأصناف والتصنيفات', icon: FolderTree },
-      { path: '/admin/product-types', label: 'أنواع الأكواب', icon: Coffee },
+      { path: '/admin/product-types', label: 'أنواع المنتجات', icon: Coffee },
+      { path: '/admin/frame-sizes', label: 'مقاسات الإطارات', icon: Ruler },
+      { path: '/admin/puzzle', label: 'إطارات سداسية', icon: Hexagon },
     ],
   },
   {
@@ -419,6 +425,20 @@ function AdminShellInner() {
                 }
               />
               <Route
+                path="frame-sizes"
+                element={
+                  <FrameSizesPage
+                    products={data.products}
+                    settings={settings}
+                    onRefresh={refreshAll}
+                  />
+                }
+              />
+              <Route
+                path="puzzle"
+                element={<PuzzleAdminPage settings={settings} onRefresh={refreshAll} />}
+              />
+              <Route
                 path="sections"
                 element={<SectionsPage sections={data.sections} onRefresh={refreshAll} />}
               />
@@ -477,6 +497,7 @@ function AdminShellInner() {
                   <OrdersPage
                     orders={data.orders}
                     products={data.products}
+                    productTypes={data.productTypes}
                     deliveryRates={data.deliveryRates}
                     settings={settings}
                     selectedOrder={selectedOrder}

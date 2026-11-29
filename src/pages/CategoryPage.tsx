@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import PageShell from '../components/PageShell';
 import ProductCard from '../components/ProductCard';
 import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
 import LoadMorePill from '../components/LoadMorePill';
 import HeroBanner from '../components/HeroBanner';
+import ProductTypesRow from '../components/ProductTypesRow';
 import { useStore } from '../context/StoreContext';
 import { getTrendingProducts } from '../services/products';
 import { useCategorySeo } from '../lib/seo';
+import { MOTION_SPRINGS, useSkipCategorySlide } from '../lib/motion';
+import { getOrderedSectionTypes, productMatchesTypeFilter } from '../lib/variants';
 import type { Product, ProductSection } from '../types/store';
 
 interface CategoryPageProps {
@@ -20,12 +23,19 @@ interface CategoryPageProps {
 export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const { categories, subFilters, products, settings } = useStore();
+  const navType = useNavigationType();
+  const { categories, subFilters, products, productTypes, settings } = useStore();
   const prefersReducedMotion = useReducedMotion();
+  const skipSlide = useSkipCategorySlide();
 
   const subFilterScrollRef = useRef<HTMLDivElement | null>(null);
   const catScrollRef = useRef<HTMLDivElement | null>(null);
   const [canScrollCats, setCanScrollCats] = useState(false);
+  const [pendingSlug, setPendingSlug] = useState<string | null>(null);
+  const [isPopSnap, setIsPopSnap] = useState(false);
+  const pendingSlugRef = useRef<string | null>(null);
+  const committedRef = useRef(false);
+  const safetyTimerRef = useRef<number | null>(null);
 
   const activeCategory = useMemo(() => {
     if (slug) {
@@ -35,6 +45,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   }, [categories, slug]);
 
   const [selectedSubFilterId, setSelectedSubFilterId] = useState<string | null>(null);
+  const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(12);
   const [trendingVisible, setTrendingVisible] = useState(10);
   const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
@@ -73,8 +84,58 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   const visibleCategories = useMemo(() => {
     const targetSection = sectionMode || activeCategory?.section || 'mugs';
     const filtered = categories.filter((c) => !c.section || c.section === targetSection);
-    return filtered.length > 0 ? filtered : categories;
+    const list = filtered.length > 0 ? filtered : categories;
+    return [...list].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   }, [categories, sectionMode, activeCategory?.section]);
+
+  const visualSelectedCat = useMemo(() => {
+    if (pendingSlug) {
+      return visibleCategories.find((c) => c.slug === pendingSlug) || null;
+    }
+    if (sectionMode || !activeCategory) return null;
+    return visibleCategories.find((c) => c.id === activeCategory.id) || null;
+  }, [visibleCategories, pendingSlug, sectionMode, activeCategory]);
+
+  const orderedCategories = useMemo(() => {
+    if (!visualSelectedCat) return visibleCategories;
+    return [visualSelectedCat, ...visibleCategories.filter((c) => c.id !== visualSelectedCat.id)];
+  }, [visibleCategories, visualSelectedCat]);
+
+  useEffect(() => {
+    setSelectedSubFilterId(null);
+    setSelectedTypeId(null);
+    setVisibleCount(12);
+    setPendingSlug(null);
+    pendingSlugRef.current = null;
+    committedRef.current = false;
+    if (safetyTimerRef.current !== null) {
+      window.clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+    if (navType === 'POP') {
+      setIsPopSnap(true);
+      const raf = window.requestAnimationFrame(() => setIsPopSnap(false));
+      return () => window.cancelAnimationFrame(raf);
+    }
+    setIsPopSnap(false);
+  }, [slug, sectionMode, navType]);
+
+  useEffect(() => {
+    return () => {
+      if (safetyTimerRef.current !== null) {
+        window.clearTimeout(safetyTimerRef.current);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = catScrollRef.current;
+    if (!el) return;
+    el.scrollTo({
+      left: 0,
+      behavior: prefersReducedMotion || navType === 'POP' ? 'auto' : 'smooth',
+    });
+  }, [activeCategory?.id, pendingSlug, sectionMode, prefersReducedMotion, navType]);
 
   useEffect(() => {
     const el = catScrollRef.current;
@@ -98,14 +159,23 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     return subFilters.filter((sf) => sf.category_id === activeCategory.id);
   }, [subFilters, activeCategory]);
 
+  const sectionTypes = useMemo(() => {
+    if (sectionMode !== 'mugs' && sectionMode !== 'poster') return [];
+    return getOrderedSectionTypes(productTypes, sectionMode);
+  }, [productTypes, sectionMode]);
+
   const filteredProducts = useMemo(() => {
     return products.filter((p) => {
       if (sectionMode && p.section !== sectionMode) return false;
-      if (!sectionMode && activeCategory && p.category_id !== activeCategory.id) return false;
+      if (!sectionMode && activeCategory) {
+        if (p.category_id !== activeCategory.id) return false;
+        if (activeCategory.section && p.section !== activeCategory.section) return false;
+      }
       if (selectedSubFilterId && p.sub_filter_id !== selectedSubFilterId) return false;
+      if (selectedTypeId && !productMatchesTypeFilter(p, selectedTypeId)) return false;
       return true;
     });
-  }, [products, sectionMode, activeCategory, selectedSubFilterId]);
+  }, [products, sectionMode, activeCategory, selectedSubFilterId, selectedTypeId]);
 
   const sectionHeading = sectionMode
     ? sectionMode === 'poster'
@@ -123,14 +193,43 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     fallbackImage: settings.logo_url,
   });
 
-  const handleSelectCategory = (catSlug: string) => {
-    setSelectedSubFilterId(null);
-    setVisibleCount(12);
+  const commitCategoryNav = (targetSlug: string, lowMotion = false) => {
+    if (committedRef.current) return;
+    committedRef.current = true;
+    if (safetyTimerRef.current !== null) {
+      window.clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
     window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-    navigate(`/category/${catSlug}`);
+    navigate(`/category/${targetSlug}`, {
+      state: lowMotion ? { lowMotionFade: true } : { fromCategoryTap: true },
+    });
   };
+
+  const handleSelectCategory = (catSlug: string) => {
+    if (pendingSlugRef.current) return;
+    if (!sectionMode && activeCategory?.slug === catSlug) return;
+
+    pendingSlugRef.current = catSlug;
+    committedRef.current = false;
+
+    if (skipSlide) {
+      commitCategoryNav(catSlug, true);
+      return;
+    }
+
+    setPendingSlug(catSlug);
+    catScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+    safetyTimerRef.current = window.setTimeout(() => {
+      commitCategoryNav(catSlug, false);
+    }, 450);
+  };
+
+  const isPopNav = (navType === 'POP' || isPopSnap) && !pendingSlug;
+  const shouldAnimateBar = !skipSlide && !isPopSnap && !(navType === 'POP' && !pendingSlug);
+  const barSpring = shouldAnimateBar ? MOTION_SPRINGS.categorySlide : { duration: 0 };
 
   return (
     <PageShell>
@@ -144,53 +243,69 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
         </h1>
 
         <div
-          className="relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm"
+          className={`relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm ${
+            pendingSlug ? 'pointer-events-none' : ''
+          }`}
           style={{ backgroundColor: 'var(--color-pill-dark)' }}
         >
-          <div
-            ref={catScrollRef}
-            className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar ${
-              canScrollCats ? 'pr-5' : ''
-            }`}
-          >
-            {visibleCategories.map((cat) => {
-              const isActive = !sectionMode && activeCategory?.id === cat.id;
-              return (
-                <button
-                  key={cat.id}
-                  type="button"
-                  onClick={() => handleSelectCategory(cat.slug)}
-                  className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl"
-                >
-                  <motion.div
-                    layout={!prefersReducedMotion}
-                    transition={{ type: 'spring', stiffness: 320, damping: 24 }}
-                    className={`h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
-                      isActive
-                        ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
-                        : 'w-[44px] sm:w-[66px] lg:w-[74px]'
-                    }`}
-                    style={{ backgroundColor: 'var(--color-blue-primary)' }}
+          <LayoutGroup id="category-circles-bar">
+            <motion.div
+              ref={catScrollRef}
+              layoutScroll
+              initial={false}
+              className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar ${
+                canScrollCats ? 'pr-5' : ''
+              }`}
+            >
+              {orderedCategories.map((cat) => {
+                const isActive = visualSelectedCat?.id === cat.id;
+                const isPendingItem = pendingSlug === cat.slug;
+                return (
+                  <motion.button
+                    key={cat.id}
+                    layout={shouldAnimateBar ? 'position' : false}
+                    layoutId={`category-bar-item-${cat.id}`}
+                    initial={false}
+                    transition={barSpring}
+                    type="button"
+                    onClick={() => handleSelectCategory(cat.slug)}
+                    className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl"
                   >
-                    {cat.image_url ? (
-                      <img
-                        src={cat.image_url}
-                        alt={cat.name}
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span className="font-latin text-xs sm:text-sm text-white/90">
-                        {isActive ? cat.name : cat.name.slice(0, 2)}
-                      </span>
-                    )}
-                  </motion.div>
-                  <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
-                    {cat.name}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                    <motion.div
+                      layout={shouldAnimateBar}
+                      transition={barSpring}
+                      onLayoutAnimationComplete={() => {
+                        if (isPendingItem && pendingSlugRef.current === cat.slug) {
+                          commitCategoryNav(cat.slug, false);
+                        }
+                      }}
+                      className={`h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
+                        isActive
+                          ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
+                          : 'w-[44px] sm:w-[66px] lg:w-[74px]'
+                      }`}
+                      style={{ backgroundColor: 'var(--color-blue-primary)' }}
+                    >
+                      {cat.image_url ? (
+                        <img
+                          src={cat.image_url}
+                          alt={cat.name}
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="font-latin text-xs sm:text-sm text-white/90">
+                          {isActive ? cat.name : cat.name.slice(0, 2)}
+                        </span>
+                      )}
+                    </motion.div>
+                    <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
+                      {cat.name}
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </motion.div>
+          </LayoutGroup>
 
           {canScrollCats && (
             <button
@@ -203,6 +318,48 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             </button>
           )}
         </div>
+      </section>
+
+      {sectionMode && (sectionMode === 'poster' || sectionMode === 'mugs') && sectionTypes.length > 0 && (
+        <ProductTypesRow
+          title={settings.interface_texts?.products_title || 'Products'}
+          types={sectionTypes}
+          selectedTypeId={selectedTypeId}
+          onSelectType={(typeId) => {
+            setSelectedTypeId(typeId);
+            setVisibleCount(12);
+          }}
+        />
+      )}
+
+      <motion.div
+        animate={{ opacity: pendingSlug ? 0.4 : 1 }}
+        transition={{ duration: 0.15 }}
+      >
+        <AnimatePresence mode="wait" initial={!isPopNav}>
+          <motion.div
+            key={sectionMode ? `section-${sectionMode}` : `cat-${slug || activeCategory?.id || 'default'}`}
+            initial={
+              isPopNav
+                ? false
+                : skipSlide
+                  ? { opacity: 0 }
+                  : { opacity: 0, y: 12 }
+            }
+            animate={{
+              opacity: 1,
+              y: 0,
+              transition: {
+                duration: isPopNav ? 0 : skipSlide ? 0.15 : 0.22,
+                ease: 'easeOut',
+              },
+            }}
+            exit={
+              isPopNav
+                ? { opacity: 1, transition: { duration: 0 } }
+                : { opacity: 0, transition: { duration: skipSlide ? 0.15 : 0.15 } }
+            }
+          >
 
         {/* Sub-filters white pills row (Anime names etc.) */}
         {!sectionMode && categorySubFilters.length > 0 && (
@@ -255,9 +412,8 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             </button>
           </div>
         )}
-      </section>
 
-      {/* Main Filtered Product Grid (3x4 on mobile, 5 cols on desktop) */}
+        {/* Main Filtered Product Grid (3x4 on mobile, 5 cols on desktop) */}
       <section aria-label="Category products" className="mt-3.5">
         {filteredProducts.length === 0 ? (
           <div className="rounded-2xl bg-white/85 p-8 text-center">
@@ -304,6 +460,9 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
       <BottomFooterBar />
       <BottomSectionCards />
+          </motion.div>
+        </AnimatePresence>
+      </motion.div>
     </PageShell>
   );
 }

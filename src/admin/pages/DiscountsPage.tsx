@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { Percent, Save, Truck, XCircle } from 'lucide-react';
+import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
 import {
   applyBulkDiscountRpc,
@@ -134,13 +135,12 @@ export default function DiscountsPage({
           )}
 
           <div className="flex items-center gap-2">
-            <input
-              type="number"
+            <NumberInput
               min={1}
               max={94}
-              dir="ltr"
+              emptyFallback={15}
               value={percent}
-              onChange={(e) => setPercent(Number(e.target.value))}
+              onValueChange={(v) => setPercent(v ?? 0)}
               className="w-24 rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
             />
             <span className="font-latin text-sm text-slate-600">%</span>
@@ -233,11 +233,11 @@ export default function DiscountsPage({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    defaultValue={p.price}
-                    onBlur={async (e) => {
-                      const v = Number(e.target.value);
+                  <NumberInput
+                    min={1}
+                    emptyFallback={p.price}
+                    value={p.price}
+                    onCommit={async (v) => {
                       if (v > 0 && v !== p.price) {
                         await upsertProduct({ id: p.id, price: v });
                         await onRefresh();
@@ -275,12 +275,10 @@ export default function DiscountsPage({
           <label className="font-arabic text-xs text-slate-600">
             توصيل مجاني عند تجاوز الطلب مبلغ (0 = معطل):
           </label>
-          <input
-            type="number"
+          <NumberInput
             min={0}
-            dir="ltr"
             value={freeAmount}
-            onChange={(e) => setFreeAmount(Number(e.target.value))}
+            onValueChange={(v) => setFreeAmount(v ?? 0)}
             className="w-32 rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
           />
           <button

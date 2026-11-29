@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Dices, Edit3, Plus, Tag, Trash2 } from 'lucide-react';
 import ConfirmDialog from '../components/ConfirmDialog';
+import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
 import { deleteCoupon, upsertCoupon } from '../../services/adminService';
 import type { Coupon, CouponType, Order, StoreSettings } from '../../types/store';
@@ -132,12 +133,11 @@ export default function CouponsPage({
             <label className="block font-arabic text-xs text-slate-600 mb-1">
               {form.type === 'percent' ? 'النسبة (%)' : form.type === 'fixed' ? `القيمة (${currency})` : 'التوصيل مجاني'}
             </label>
-            <input
-              type="number"
-              dir="ltr"
+            <NumberInput
+              min={0}
               disabled={form.type === 'free_shipping'}
-              value={form.type === 'free_shipping' ? 0 : form.value || 0}
-              onChange={(e) => setForm({ ...form, value: Number(e.target.value) })}
+              value={form.type === 'free_shipping' ? 0 : form.value ?? 0}
+              onValueChange={(v) => setForm((prev) => ({ ...prev, value: v ?? 0 }))}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm disabled:bg-slate-100"
             />
           </div>
@@ -146,22 +146,21 @@ export default function CouponsPage({
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div>
             <label className="block font-arabic text-xs text-slate-600 mb-1">الحد الأدنى للطلب</label>
-            <input
-              type="number"
-              dir="ltr"
-              value={form.min_order || 0}
-              onChange={(e) => setForm({ ...form, min_order: Number(e.target.value) })}
+            <NumberInput
+              min={0}
+              value={form.min_order ?? 0}
+              onValueChange={(v) => setForm((prev) => ({ ...prev, min_order: v ?? 0 }))}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-xs"
             />
           </div>
           <div>
             <label className="block font-arabic text-xs text-slate-600 mb-1">أقصى عدد استخدامات</label>
-            <input
-              type="number"
-              dir="ltr"
+            <NumberInput
+              allowNull
+              min={1}
               placeholder="غير محدود"
-              value={form.max_uses ?? ''}
-              onChange={(e) => setForm({ ...form, max_uses: e.target.value ? Number(e.target.value) : null })}
+              value={form.max_uses ?? null}
+              onValueChange={(v) => setForm((prev) => ({ ...prev, max_uses: v }))}
               className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-xs"
             />
           </div>

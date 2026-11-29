@@ -1,0 +1,21 @@
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[images]
+  remote_images = ["https://jhfoebxozcmhkoogzqcv\\.supabase\\.co/.*"]
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/fonts/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
+[[headers]]
+  for = "/sb-storage/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"

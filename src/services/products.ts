@@ -56,6 +56,8 @@ async function isAdminSessionActive(): Promise<boolean> {
   }
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /**
  * Fetches trending products strictly via the Postgres RPC `get_trending`.
  * Never computes trending in the browser when Supabase is connected.
@@ -64,8 +66,9 @@ export async function getTrendingProducts(
   options: GetTrendingOptions = {}
 ): Promise<Product[]> {
   const { section, categoryId, limit = 15 } = options;
+  const isDemoCategory = Boolean(categoryId && !UUID_REGEX.test(categoryId));
 
-  if (!isSupabaseConfigured || !supabase) {
+  if (!isSupabaseConfigured || !supabase || isDemoCategory) {
     let demo = DEMO_PRODUCTS.filter((p) => p.active);
     if (section) demo = demo.filter((p) => p.section === section);
     if (categoryId) demo = demo.filter((p) => p.category_id === categoryId);
@@ -94,7 +97,7 @@ export function trackProductEvent(
   productId: string,
   eventType: 'view' | 'cart'
 ): void {
-  if (!productId || !isSupabaseConfigured || !supabase) return;
+  if (!productId || !UUID_REGEX.test(productId) || !isSupabaseConfigured || !supabase) return;
 
   const storageKey = `mgw_evt_${eventType}_${productId}`;
   try {

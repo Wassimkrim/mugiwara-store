@@ -240,11 +240,20 @@ export default function OrderFormSection({
         coupon_code: appliedCoupon?.valid ? appliedCoupon.code : undefined,
         items: isCustom
           ? []
-          : effectiveItems.map((i) => ({
-              product_id: i.product_id,
-              qty: i.qty,
-              ...(i.color ? { color: i.color } : {}),
-            })),
+          : (effectiveItems.map((i) =>
+              i.kind === 'puzzle'
+                ? {
+                    kind: 'puzzle' as const,
+                    cells: i.cells,
+                  }
+                : {
+                    product_id: i.product_id,
+                    qty: i.qty,
+                    ...(i.color ? { color: i.color } : {}),
+                    ...(i.type_id ? { type_id: i.type_id } : {}),
+                    ...(i.size ? { size: i.size } : {}),
+                  }
+            ) as unknown as OrderItemPayload[]),
         is_custom: isCustom,
         custom_design_urls: customDesignUrls.length > 0 ? customDesignUrls : undefined,
       });
@@ -298,6 +307,33 @@ export default function OrderFormSection({
           <p dir="ltr" className="font-latin text-2xl text-[#00AEEF] mt-1 tracking-wider">
             {successOrderNum}
           </p>
+          {!isCustom && effectiveItems.length > 0 && (
+            <div className="mt-3 pt-2.5 border-t border-[#8ED8F8]/50 space-y-1.5 text-right">
+              {effectiveItems.map((it, idx) => (
+                <div key={`${it.product_id || it.kind || 's'}-${idx}`} className="text-[11px] text-slate-700">
+                  <div className="flex items-center justify-between gap-2">
+                    <span dir="ltr" className="font-latin text-slate-900 truncate">
+                      {it.name || 'Product'}
+                    </span>
+                    <span dir="ltr" className="font-latin text-slate-500 shrink-0">
+                      ×{it.qty}
+                    </span>
+                  </div>
+                  {(it.type_name || it.size) && (
+                    <p dir="ltr" className="font-latin text-[10px] uppercase text-slate-500 text-right truncate">
+                      {[it.type_name, it.size].filter(Boolean).join(' · ')}
+                    </p>
+                  )}
+                  {it.kind === 'puzzle' && it.puzzle_summary && (
+                    <p className="font-arabic text-[10.5px] text-[#1B5870]">
+                      {it.puzzle_summary.cellCount} سداسي
+                      {it.puzzle_summary.customCount > 0 && ` (${it.puzzle_summary.customCount} خاصة)`}
+                    </p>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           {isDemoOrder && (
             <p className="font-arabic text-[11px] text-amber-700 mt-2">
               (وضع المعاينة: اربط Supabase لحفظ الطلبات فعلياً في قاعدة البيانات)
@@ -342,6 +378,11 @@ export default function OrderFormSection({
             <p dir="ltr" className="font-latin text-xs text-[#00A3E0] truncate text-right">
               {initialItems[0].name}
             </p>
+            {(initialItems[0].type_name || initialItems[0].size) && (
+              <p dir="ltr" className="mt-0.5 font-latin text-[10.5px] uppercase text-slate-500 text-right truncate">
+                {[initialItems[0].type_name, initialItems[0].size].filter(Boolean).join(' · ')}
+              </p>
+            )}
             {(initialItems[0].color || initialItems[0].color_ar) && (
               <div className="mt-0.5 flex items-center gap-1.5">
                 {initialItems[0].color_hex && (
@@ -589,22 +630,40 @@ export default function OrderFormSection({
       {/* Summary */}
       <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
         {!isCustom && !allowQtyEdit && effectiveItems.length > 0 && (
-          <div className="space-y-1 pb-2 border-b border-slate-200/80">
+          <div className="space-y-1.5 pb-2 border-b border-slate-200/80">
             {effectiveItems.map((it, idx) => (
-              <div key={`${it.product_id}-${it.color || idx}`} className="flex items-center justify-between text-[11px] text-slate-600">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span dir="ltr" className="font-latin text-slate-800 truncate">{it.name || 'Product'}</span>
-                  <span className="font-latin text-slate-400">×{it.qty}</span>
-                  {(it.color_ar || it.color) && (
-                    <span className="inline-flex items-center gap-1 font-arabic text-slate-600 shrink-0">
-                      {it.color_hex && (
-                        <span
-                          className="inline-block h-2.5 w-2.5 rounded-full border border-slate-300"
-                          style={{ backgroundColor: it.color_hex }}
-                        />
+              <div key={`${it.product_id || it.kind || 'item'}-${it.color || ''}-${it.type_id || ''}-${it.size || idx}`} className="flex items-start justify-between gap-2 text-[11px] text-slate-600">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span dir="ltr" className="font-latin text-slate-800 truncate">{it.name || 'Product'}</span>
+                    <span className="font-latin text-slate-400">×{it.qty}</span>
+                    {(it.color_ar || it.color) && (
+                      <span className="inline-flex items-center gap-1 font-arabic text-slate-600 shrink-0">
+                        {it.color_hex && (
+                          <span
+                            className="inline-block h-2.5 w-2.5 rounded-full border border-slate-300"
+                            style={{ backgroundColor: it.color_hex }}
+                          />
+                        )}
+                        ({it.color_ar || it.color})
+                      </span>
+                    )}
+                  </div>
+                  {it.kind === 'puzzle' && it.puzzle_summary && (
+                    <p className="font-arabic text-[10.5px] text-[#1B5870] mt-0.5">
+                      <strong className="font-latin">{it.puzzle_summary.cellCount}</strong> سداسي
+                      {it.puzzle_summary.customCount > 0 && (
+                        <span> ({it.puzzle_summary.customCount} خاصة)</span>
                       )}
-                      ({it.color_ar || it.color})
-                    </span>
+                      {it.puzzle_summary.discountPercent > 0 && (
+                        <span className="text-[#E03A3E]"> · خصم {it.puzzle_summary.discountPercent}%</span>
+                      )}
+                    </p>
+                  )}
+                  {(it.type_name || it.size) && (
+                    <p dir="ltr" className="font-latin text-[10px] uppercase text-slate-500 text-right truncate">
+                      {[it.type_name, it.size].filter(Boolean).join(' · ')}
+                    </p>
                   )}
                 </div>
                 <span dir="ltr" className="font-latin text-slate-800 tabular-nums shrink-0">

@@ -1,16 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import { Copy, Edit3, Flame, Plus, Search, Trash2 } from 'lucide-react';
 import ConfirmDialog from '../components/ConfirmDialog';
+import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
 import ProductFormModal from './ProductFormModal';
 import {
   applyBulkDiscountRpc,
   bulkMoveProductsCategory,
   bulkSetProductsActive,
+  bulkUpdateProductSize,
+  bulkUpdateProductVariantType,
   clearBulkDiscountRpc,
   deleteProducts,
   upsertProduct,
 } from '../../services/adminService';
+import { productMatchesSizeFilter, productMatchesTypeFilter } from '../../lib/variants';
 import type {
   Category,
   Product,
@@ -42,15 +46,42 @@ export default function ProductsPage({
   const [sectionF, setSectionF] = useState<'all' | ProductSection>('all');
   const [catF, setCatF] = useState('all');
   const [typeF, setTypeF] = useState('all');
+  const [sizeF, setSizeF] = useState('all');
   const [stockF, setStockF] = useState<'all' | 'in' | 'out'>('all');
   const [discF, setDiscF] = useState<'all' | 'yes' | 'no'>('all');
   const [trendF, setTrendF] = useState<'all' | 'yes' | 'no'>('all');
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [moveCategoryId, setMoveCategoryId] = useState('');
+  const [bulkTypeId, setBulkTypeId] = useState('');
+  const [bulkSizeName, setBulkSizeName] = useState('');
   const [bulkPct, setBulkPct] = useState(15);
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
   const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[] | null>(null);
+
+  const orderedTypes = useMemo(
+    () =>
+      productTypes
+        .filter((pt) => pt.active && (pt.section === 'mugs' || pt.section === 'poster'))
+        .slice()
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
+    [productTypes]
+  );
+
+  const allFrameSizes = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of settings.frame_sizes || []) {
+      if (s.trim()) set.add(s.trim());
+    }
+    for (const p of products) {
+      if (p.section === 'poster' && Array.isArray(p.sizes)) {
+        for (const sz of p.sizes) {
+          if (sz?.name?.trim()) set.add(sz.name.trim());
+        }
+      }
+    }
+    return Array.from(set);
+  }, [settings.frame_sizes, products]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -58,7 +89,8 @@ export default function ProductsPage({
       if (q && !p.name.toLowerCase().includes(q)) return false;
       if (sectionF !== 'all' && p.section !== sectionF) return false;
       if (catF !== 'all' && p.category_id !== catF) return false;
-      if (typeF !== 'all' && p.product_type_id !== typeF) return false;
+      if (typeF !== 'all' && !productMatchesTypeFilter(p, typeF)) return false;
+      if (sizeF !== 'all' && !productMatchesSizeFilter(p, sizeF)) return false;
       if (stockF === 'in' && !p.in_stock) return false;
       if (stockF === 'out' && p.in_stock) return false;
       const hasDisc = Boolean(p.old_price && p.old_price > p.price);
@@ -68,7 +100,7 @@ export default function ProductsPage({
       if (trendF === 'no' && p.is_trending) return false;
       return true;
     });
-  }, [products, search, sectionF, catF, typeF, stockF, discF, trendF]);
+  }, [products, search, sectionF, catF, typeF, sizeF, stockF, discF, trendF]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -130,6 +162,47 @@ export default function ProductsPage({
     }
   };
 
+  const handleBulkVariantType = async (action: 'add' | 'remove') => {
+    if (!bulkTypeId || selectedIds.length === 0) return;
+    const targetPt = orderedTypes.find((t) => t.id === bulkTypeId);
+    try {
+      const count = await bulkUpdateProductVariantType(
+        products,
+        selectedIds,
+        bulkTypeId,
+        action,
+        targetPt?.section
+      );
+      await onRefresh();
+      setSelectedIds([]);
+      showToast(
+        'success',
+        action === 'add'
+          ? `تمت إضافة النوع إلى ${count} منتج`
+          : `تمت إزالة النوع من ${count} منتج`
+      );
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر تحديث الأنواع');
+    }
+  };
+
+  const handleBulkSize = async (action: 'add' | 'remove') => {
+    if (!bulkSizeName.trim() || selectedIds.length === 0) return;
+    try {
+      const count = await bulkUpdateProductSize(products, selectedIds, bulkSizeName, action);
+      await onRefresh();
+      setSelectedIds([]);
+      showToast(
+        'success',
+        action === 'add'
+          ? `تمت إضافة المقاس إلى ${count} إطار`
+          : `تمت إزالة المقاس من ${count} إطار`
+      );
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر تحديث المقاسات');
+    }
+  };
+
   const confirmDelete = async () => {
     if (!confirmDeleteIds) return;
     try {
@@ -162,7 +235,7 @@ export default function ProductsPage({
         </button>
       </div>
 
-      {/* Search + 6 Filters */}
+      {/* Search + 7 Filters */}
       <div className="rounded-2xl bg-white p-3 border border-slate-200 space-y-2.5">
         <div className="relative">
           <Search className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
@@ -174,7 +247,7 @@ export default function ProductsPage({
             className="w-full rounded-xl border border-slate-200 pr-9 pl-3 py-2 font-arabic text-sm"
           />
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           <select value={sectionF} onChange={(e) => setSectionF(e.target.value as 'all' | ProductSection)} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
             <option value="all">كل الأقسام</option>
             <option value="mugs">أكواب (MUGS)</option>
@@ -185,9 +258,13 @@ export default function ProductsPage({
             <option value="all">كل الأصناف</option>
             {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
-          <select value={typeF} onChange={(e) => setTypeF(e.target.value)} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
+          <select value={typeF} onChange={(e) => setTypeF(e.target.value)} aria-label="تصفية حسب النوع" className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
             <option value="all">كل الأنواع</option>
             {productTypes.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+          </select>
+          <select value={sizeF} onChange={(e) => setSizeF(e.target.value)} aria-label="تصفية حسب المقاس" className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
+            <option value="all">كل المقاسات</option>
+            {allFrameSizes.map((sz) => <option key={sz} value={sz}>{sz}</option>)}
           </select>
           <select value={stockF} onChange={(e) => setStockF(e.target.value as 'all' | 'in' | 'out')} className="rounded-xl border border-slate-200 px-2.5 py-1.5 font-arabic text-xs">
             <option value="all">كل المخزون</option>
@@ -223,10 +300,73 @@ export default function ProductsPage({
             <button type="button" onClick={handleBulkMove} className="rounded-lg bg-[#00AEEF] px-2.5 py-1 font-arabic text-xs text-white cursor-pointer">نقل</button>
           </div>
           <div className="flex items-center gap-1">
-            <input type="number" min={1} max={90} value={bulkPct} onChange={(e) => setBulkPct(Number(e.target.value))} className="w-14 rounded-lg border bg-white px-2 py-1 font-latin text-xs" />
+            <NumberInput min={1} max={90} emptyFallback={15} value={bulkPct} onValueChange={(v) => setBulkPct(v ?? 0)} className="w-14 rounded-lg border bg-white px-2 py-1 font-latin text-xs" />
             <button type="button" onClick={() => handleBulkDiscount(false)} className="rounded-lg bg-[#E03A3E] px-2.5 py-1 font-arabic text-xs text-white cursor-pointer">تطبيق %</button>
             <button type="button" onClick={() => handleBulkDiscount(true)} className="rounded-lg bg-white px-2.5 py-1 font-arabic text-xs text-slate-700 cursor-pointer">إزالة التخفيض</button>
           </div>
+          {orderedTypes.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <select
+                value={bulkTypeId}
+                onChange={(e) => setBulkTypeId(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-latin text-xs"
+              >
+                <option value="">النوع...</option>
+                {orderedTypes.map((pt) => (
+                  <option key={pt.id} value={pt.id}>
+                    {pt.name} ({pt.section === 'poster' ? 'إطار' : 'كوب'})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!bulkTypeId}
+                onClick={() => handleBulkVariantType('add')}
+                className="rounded-lg bg-[#00AEEF] px-2.5 py-1 font-arabic text-xs text-white disabled:opacity-50 cursor-pointer"
+              >
+                إضافة نوع إلى المحدد
+              </button>
+              <button
+                type="button"
+                disabled={!bulkTypeId}
+                onClick={() => handleBulkVariantType('remove')}
+                className="rounded-lg bg-white px-2.5 py-1 font-arabic text-xs text-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                إزالة نوع من المحدد
+              </button>
+            </div>
+          )}
+          {allFrameSizes.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <select
+                value={bulkSizeName}
+                onChange={(e) => setBulkSizeName(e.target.value)}
+                aria-label="المقاس المجمع"
+                className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-latin text-xs"
+              >
+                <option value="">المقاس...</option>
+                {allFrameSizes.map((sz) => (
+                  <option key={sz} value={sz}>{sz}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={!bulkSizeName}
+                onClick={() => handleBulkSize('add')}
+                className="rounded-lg bg-[#00AEEF] px-2.5 py-1 font-arabic text-xs text-white disabled:opacity-50 cursor-pointer"
+              >
+                إضافة مقاس إلى المحدد
+              </button>
+              <button
+                type="button"
+                disabled={!bulkSizeName}
+                onClick={() => handleBulkSize('remove')}
+                className="rounded-lg bg-white px-2.5 py-1 font-arabic text-xs text-slate-700 disabled:opacity-50 cursor-pointer"
+              >
+                إزالة مقاس من المحدد
+              </button>
+            </div>
+          )}
           <button type="button" onClick={() => setConfirmDeleteIds(selectedIds)} className="mr-auto rounded-lg bg-red-600 px-2.5 py-1 font-arabic text-xs text-white cursor-pointer">حذف المحدد</button>
         </div>
       )}
@@ -235,6 +375,18 @@ export default function ProductsPage({
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
         {filtered.map((p) => {
           const checked = selectedIds.includes(p.id);
+          const productVariantChips = (p.variants || [])
+            .map((v) => {
+              const pt = productTypes.find((t) => t.id === v.type_id);
+              return pt ? { ...v, name: pt.name } : null;
+            })
+            .filter(Boolean) as Array<{ type_id: string; extra: number; in_stock: boolean; name: string }>;
+
+          const productSizeChips =
+            p.section === 'poster' && Array.isArray(p.sizes)
+              ? p.sizes.filter((s) => s && s.name?.trim())
+              : [];
+
           return (
             <div key={p.id} className={`rounded-2xl bg-white border p-3 shadow-xs space-y-2.5 ${checked ? 'border-[#00AEEF] ring-1 ring-[#00AEEF]' : 'border-slate-200'}`}>
               <div className="flex items-start gap-2.5">
@@ -250,6 +402,42 @@ export default function ProductsPage({
                       <span className="text-xs text-slate-400 line-through">{p.old_price}</span>
                     )}
                   </p>
+                  {productVariantChips.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                      {productVariantChips.map((chip) => (
+                        <span
+                          key={chip.type_id}
+                          dir="ltr"
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 font-latin text-[9.5px] uppercase ${
+                            chip.in_stock !== false
+                              ? 'bg-[#EBF7FD] text-[#1B5870] border border-[#8ED8F8]/60'
+                              : 'bg-slate-100 text-slate-400 line-through border border-slate-200'
+                          }`}
+                        >
+                          {chip.name}
+                          {chip.extra > 0 ? ` +${chip.extra}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
+                  {productSizeChips.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-1 mt-1">
+                      {productSizeChips.map((sz) => (
+                        <span
+                          key={sz.name}
+                          dir="ltr"
+                          className={`inline-flex items-center rounded-full px-2 py-0.5 font-latin text-[9.5px] ${
+                            sz.in_stock !== false
+                              ? 'bg-slate-100 text-slate-700 border border-slate-200'
+                              : 'bg-slate-50 text-slate-400 line-through border border-slate-200'
+                          }`}
+                        >
+                          {sz.name}
+                          {sz.extra > 0 ? ` +${sz.extra}` : ''}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                   {(p.colors?.length || 0) > 0 && (
                     <div className="flex items-center gap-1 mt-1">
                       {p.colors!.slice(0, 6).map((c, idx) => (
@@ -291,6 +479,7 @@ export default function ProductsPage({
           categories={categories}
           subFilters={subFilters}
           productTypes={productTypes}
+          frameSizes={settings.frame_sizes || []}
           palette={settings.color_palette || []}
           onClose={() => setEditing(null)}
           onSaved={onRefresh}

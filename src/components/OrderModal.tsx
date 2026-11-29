@@ -50,7 +50,7 @@ export default function OrderModal() {
               <OrderFormSection
                 items={orderModal.items}
                 allowQtyEdit={Boolean(orderModal.singleProduct)}
-                onSuccessClearCart={!orderModal.singleProduct ? clearCart : undefined}
+                onSuccessClearCart={!orderModal.isDirectOrder ? clearCart : undefined}
                 onClose={closeOrderModal}
               />
             </div>

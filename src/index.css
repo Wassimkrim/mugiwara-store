@@ -33,7 +33,17 @@
   --color-section-teal: #1B5870;
 }
 
-html,
+html {
+  font-size: calc(16px * var(--font-scale, 1));
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-bg-pale);
+  font-family: var(--font-latin), var(--font-arabic);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
 body {
   margin: 0;
   padding: 0;

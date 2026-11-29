@@ -24,6 +24,7 @@ export const MOTION_SPRINGS = {
   bounce: { type: 'spring' as const, stiffness: 340, damping: 20 } satisfies Transition,
   pill: { type: 'spring' as const, stiffness: 320, damping: 26 } satisfies Transition,
   badge: { type: 'spring' as const, stiffness: 420, damping: 18 } satisfies Transition,
+  categorySlide: { type: 'spring' as const, stiffness: 380, damping: 30 } satisfies Transition,
 };
 
 export const VIEWPORT_ONCE = {
@@ -36,6 +37,16 @@ export const MAX_STAGGER_ITEMS = 12;
 
 export function useAppReducedMotion(): boolean {
   return Boolean(useReducedMotion());
+}
+
+export function useSkipCategorySlide(): boolean {
+  const reduced = useAppReducedMotion();
+  const isLowEnd =
+    typeof navigator !== 'undefined' &&
+    typeof navigator.hardwareConcurrency === 'number' &&
+    navigator.hardwareConcurrency > 0 &&
+    navigator.hardwareConcurrency <= 4;
+  return reduced || isLowEnd;
 }
 
 export function createFadeUpVariants(reduced: boolean, distance = 14): Variants {

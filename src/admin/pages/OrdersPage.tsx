@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Download, MessageCircle, Phone, Printer, Search, X } from 'lucide-react';
 import { useAdminToast } from '../components/Toast';
+import PuzzleOrderDetail from '../components/PuzzleOrderDetail';
+import { DEFAULT_PUZZLE_CONFIG } from '../../data/demoData';
 import { getSignedCustomDesignUrls, updateOrderAdmin } from '../../services/adminService';
 import {
   ORDER_STATUS_AR,
@@ -8,12 +10,14 @@ import {
   type Order,
   type OrderStatus,
   type Product,
+  type ProductType,
   type StoreSettings,
 } from '../../types/store';
 
 interface OrdersPageProps {
   orders: Order[];
   products: Product[];
+  productTypes: ProductType[];
   deliveryRates: DeliveryRate[];
   settings: StoreSettings;
   selectedOrder: Order | null;
@@ -26,6 +30,7 @@ const STATUSES: OrderStatus[] = ['new', 'confirmed', 'shipped', 'delivered', 're
 export default function OrdersPage({
   orders,
   products,
+  productTypes,
   deliveryRates,
   settings,
   selectedOrder,
@@ -44,17 +49,42 @@ export default function OrdersPage({
   const [tracking, setTracking] = useState('');
   const [notes, setNotes] = useState('');
   const [signedDesigns, setSignedDesigns] = useState<string[]>([]);
+  const [puzzleCustomUrlMap, setPuzzleCustomUrlMap] = useState<Record<string, string>>({});
   const currency = settings.currency_label || 'DA';
+  const puzzleConfig = settings.puzzle_config || DEFAULT_PUZZLE_CONFIG;
 
   useEffect(() => {
     if (!selectedOrder) return;
     setTracking(selectedOrder.tracking_number || '');
     setNotes(selectedOrder.notes || '');
     setSignedDesigns([]);
+    setPuzzleCustomUrlMap({});
+
     if (selectedOrder.custom_design_urls?.length) {
       getSignedCustomDesignUrls(selectedOrder.custom_design_urls)
         .then(setSignedDesigns)
         .catch(() => setSignedDesigns([]));
+    }
+
+    const puzzlePaths = new Set<string>();
+    for (const it of selectedOrder.items || []) {
+      if (it.kind === 'puzzle' && Array.isArray(it.cells)) {
+        for (const c of it.cells) {
+          if ('custom_path' in c && c.custom_path) puzzlePaths.add(c.custom_path);
+        }
+      }
+    }
+    const pathList = Array.from(puzzlePaths);
+    if (pathList.length > 0) {
+      getSignedCustomDesignUrls(pathList)
+        .then((urls) => {
+          const map: Record<string, string> = {};
+          pathList.forEach((p, idx) => {
+            if (urls[idx]) map[p] = urls[idx];
+          });
+          setPuzzleCustomUrlMap(map);
+        })
+        .catch(() => setPuzzleCustomUrlMap({}));
     }
   }, [selectedOrder]);
 
@@ -255,11 +285,32 @@ export default function OrdersPage({
             <div className="space-y-2">
               <h4 className="font-arabic text-xs font-bold text-[#1B5870]">المنتجات المطلوبة</h4>
               {selectedOrder.items.map((it, idx) => {
-                const col = resolveColorMeta(it.product_id, it.color);
+                if (it.kind === 'puzzle') {
+                  return (
+                    <PuzzleOrderDetail
+                      key={idx}
+                      orderNumber={selectedOrder.order_number}
+                      item={it}
+                      config={puzzleConfig}
+                      products={products}
+                      customUrlMap={puzzleCustomUrlMap}
+                      currency={currency}
+                    />
+                  );
+                }
+                const col = resolveColorMeta(it.product_id || '', it.color);
+                const typeLabel =
+                  it.type_name ||
+                  (it.type_id ? productTypes.find((pt) => pt.id === it.type_id)?.name : undefined);
                 return (
                   <div key={idx} className="flex items-center justify-between rounded-xl border border-slate-200 p-2.5 text-xs">
                     <div>
                       <p dir="ltr" className="font-latin text-slate-800">{it.name || it.product_id}</p>
+                      {(typeLabel || it.size) && (
+                        <p dir="ltr" className="font-latin text-[10.5px] uppercase text-[#00AEEF] mt-0.5 text-right">
+                          {[typeLabel, it.size].filter(Boolean).join(' · ')}
+                        </p>
+                      )}
                       {col && (
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className="h-3 w-3 rounded-full border border-slate-300" style={{ backgroundColor: col.hex }} />

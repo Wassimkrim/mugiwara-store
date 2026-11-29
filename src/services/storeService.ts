@@ -1,6 +1,7 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import { fetchEnabledWilayas } from './delivery';
 import {
+  DEFAULT_PUZZLE_CONFIG,
   DEFAULT_STORE_SETTINGS,
   DEMO_CATEGORIES,
   DEMO_HERO_SLIDES,
@@ -19,6 +20,7 @@ import type {
   OrderItemPayload,
   Product,
   ProductType,
+  PuzzleConfig,
   SectionItem,
   StoreSettings,
   SubFilter,
@@ -216,6 +218,53 @@ function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSetti
                 ? obj.days
                 : merged.trending_config?.days || 30,
             limit: Number(obj.limit) > 0 ? Number(obj.limit) : merged.trending_config?.limit || 15,
+          };
+        }
+        break;
+      case 'font_scale':
+        if (typeof val === 'number' && val >= 0.75 && val <= 1.5) {
+          merged.font_scale = val;
+        }
+        break;
+      case 'frame_sizes':
+        if (Array.isArray(val)) {
+          merged.frame_sizes = val
+            .map((s) => (typeof s === 'string' ? s.trim() : ''))
+            .filter(Boolean);
+        }
+        break;
+      case 'puzzle_config':
+        if (val && typeof val === 'object') {
+          const raw = val as Partial<PuzzleConfig> & {
+            sizes?: Array<{ price?: number; enabled?: boolean }>;
+          };
+          const rows =
+            Array.isArray(raw.rows) && raw.rows.length > 0
+              ? raw.rows.map((r) => Math.max(1, Number(r) || 1))
+              : DEFAULT_PUZZLE_CONFIG.rows;
+          const rowSum = rows.reduce((s, r) => s + r, 0);
+          const slots = Number(raw.slots) > 0 && Number(raw.slots) === rowSum ? Number(raw.slots) : rowSum;
+          const legacySizePrice = Array.isArray(raw.sizes)
+            ? raw.sizes.find((sz) => sz.enabled)?.price ?? raw.sizes[0]?.price
+            : undefined;
+          const price = Math.max(
+            0,
+            Number(raw.price ?? legacySizePrice ?? DEFAULT_PUZZLE_CONFIG.price) || 0
+          );
+          const tiers = Array.isArray(raw.tiers)
+            ? raw.tiers
+                .map((t) => ({
+                  min: Math.max(1, Math.round(Number(t.min) || 1)),
+                  percent: Math.max(1, Math.min(90, Number(t.percent) || 1)),
+                }))
+                .sort((a, b) => a.min - b.min)
+            : DEFAULT_PUZZLE_CONFIG.tiers;
+          merged.puzzle_config = {
+            slots,
+            rows,
+            price,
+            tiers,
+            custom_extra: Math.max(0, Number(raw.custom_extra ?? DEFAULT_PUZZLE_CONFIG.custom_extra) || 0),
           };
         }
         break;
@@ -457,6 +506,21 @@ export async function checkCouponRpc(
 
 export function mapOrderRpcError(rawMessage: string): string {
   const lower = rawMessage.toLowerCase();
+  if (lower.includes('invalid_size')) {
+    return 'المقاس غير متوفر';
+  }
+  if (lower.includes('size_unavailable')) {
+    return 'هذا المقاس نفد';
+  }
+  if (lower.includes('invalid_cells')) {
+    return 'التركيبة غير صالحة، أعد ترتيب السداسيات';
+  }
+  if (lower.includes('invalid_type')) {
+    return 'النوع غير متوفر';
+  }
+  if (lower.includes('type_unavailable')) {
+    return 'هذا النوع نفد';
+  }
   if (lower.includes('invalid_color')) {
     return 'اللون غير متوفر';
   }
@@ -526,6 +590,28 @@ export async function uploadCustomDesignFile(file: File): Promise<string> {
 
   if (error) {
     throw new Error('تعذر رفع التصميم، يرجى التأكد من حجم ونوع الصورة.');
+  }
+
+  return filePath;
+}
+
+export async function uploadPuzzleCustomImage(webpFile: File): Promise<string> {
+  const rand = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const filePath = `puzzle/${rand}.webp`;
+
+  if (!isSupabaseConfigured || !supabase) {
+    return filePath;
+  }
+
+  const { error } = await supabase.storage
+    .from('custom-designs')
+    .upload(filePath, webpFile, {
+      contentType: 'image/webp',
+      upsert: false,
+    });
+
+  if (error) {
+    throw new Error('تعذر رفع الصورة المخصصة، يرجى المحاولة مرة أخرى.');
   }
 
   return filePath;

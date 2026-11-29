@@ -1,5 +1,6 @@
 import React, { useMemo, useRef, useState } from 'react';
 import { Download, Search, Truck, Upload } from 'lucide-react';
+import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
 import { updateDeliveryRate } from '../../services/adminService';
 import type { DeliveryRate } from '../../types/store';
@@ -136,9 +137,9 @@ export default function DeliveryPage({ rates, onRefresh }: DeliveryPageProps) {
 
         <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
           <label className="font-arabic text-xs text-slate-600">للمنزل:</label>
-          <input type="number" dir="ltr" value={bulkHome} onChange={(e) => setBulkHome(Number(e.target.value))} className="w-24 rounded-lg border border-slate-200 px-2.5 py-1.5 font-latin text-xs" />
+          <NumberInput min={0} value={bulkHome} onValueChange={(v) => setBulkHome(v ?? 0)} className="w-24 rounded-lg border border-slate-200 px-2.5 py-1.5 font-latin text-xs" />
           <label className="font-arabic text-xs text-slate-600">للمكتب:</label>
-          <input type="number" dir="ltr" value={bulkDesk} onChange={(e) => setBulkDesk(Number(e.target.value))} className="w-24 rounded-lg border border-slate-200 px-2.5 py-1.5 font-latin text-xs" />
+          <NumberInput min={0} value={bulkDesk} onValueChange={(v) => setBulkDesk(v ?? 0)} className="w-24 rounded-lg border border-slate-200 px-2.5 py-1.5 font-latin text-xs" />
           <button
             type="button"
             disabled={busy || selected.length === 0}
@@ -196,13 +197,11 @@ export default function DeliveryPage({ rates, onRefresh }: DeliveryPageProps) {
               <div className="grid grid-cols-2 gap-2">
                 <div>
                   <span className="block font-arabic text-[10px] text-slate-400 mb-0.5">للمنزل (DA)</span>
-                  <input
-                    type="number"
-                    dir="ltr"
-                    defaultValue={r.home_price}
-                    onBlur={async (e) => {
-                      const v = Number(e.target.value);
-                      if (!Number.isNaN(v) && v !== r.home_price) {
+                  <NumberInput
+                    min={0}
+                    value={r.home_price}
+                    onCommit={async (v) => {
+                      if (v !== r.home_price) {
                         await updateDeliveryRate({ ...r, home_price: v });
                         await onRefresh();
                         showToast('success', `تم حفظ سعر ${r.wilaya_name}`);
@@ -213,13 +212,11 @@ export default function DeliveryPage({ rates, onRefresh }: DeliveryPageProps) {
                 </div>
                 <div>
                   <span className="block font-arabic text-[10px] text-slate-400 mb-0.5">للمكتب (DA)</span>
-                  <input
-                    type="number"
-                    dir="ltr"
-                    defaultValue={r.desk_price}
-                    onBlur={async (e) => {
-                      const v = Number(e.target.value);
-                      if (!Number.isNaN(v) && v !== r.desk_price) {
+                  <NumberInput
+                    min={0}
+                    value={r.desk_price}
+                    onCommit={async (v) => {
+                      if (v !== r.desk_price) {
                         await updateDeliveryRate({ ...r, desk_price: v });
                         await onRefresh();
                         showToast('success', `تم حفظ سعر ${r.wilaya_name}`);

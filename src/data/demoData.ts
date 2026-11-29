@@ -3,10 +3,23 @@ import type {
   HeroSlide,
   Product,
   ProductType,
+  PuzzleConfig,
   SectionItem,
   StoreSettings,
   SubFilter,
 } from '../types/store';
+
+export const DEFAULT_PUZZLE_CONFIG: PuzzleConfig = {
+  slots: 53,
+  rows: [11, 10, 11, 10, 11],
+  price: 700,
+  tiers: [
+    { min: 6, percent: 10 },
+    { min: 12, percent: 15 },
+    { min: 20, percent: 25 },
+  ],
+  custom_extra: 150,
+};
 
 export const DEFAULT_COLOR_PALETTE = [
   { name: 'WHITE', name_ar: 'أبيض', hex: '#FFFFFF' },
@@ -57,8 +70,8 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   colors: { ...DEFAULT_STORE_COLORS },
   color_palette: DEFAULT_COLOR_PALETTE,
   fonts: DEFAULT_FONTS_CONFIG,
-  phone: '0550000000',
-  whatsapp: '213550000000',
+  phone: '0771288461',
+  whatsapp: '0771288461',
   facebook: 'https://facebook.com',
   instagram: 'https://www.instagram.com/mug.iwara_store/',
   tiktok: 'https://tiktok.com',
@@ -100,6 +113,9 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
     days: 30,
     limit: 15,
   },
+  puzzle_config: DEFAULT_PUZZLE_CONFIG,
+  frame_sizes: ['20x30 cm', '30x40 cm', '40x60 cm', '50x70 cm'],
+  font_scale: 1,
   interface_texts: {
     categories_title: 'Categories',
     products_title: 'Products',
@@ -150,19 +166,22 @@ export const DEMO_PRODUCT_TYPES: ProductType[] = [
   { id: 'pt-mug', name: 'MUG', name_ar: 'كوب عادي', image_url: '', section: 'mugs', sort_order: 1, active: true },
   { id: 'pt-magic', name: 'MUG MAGIC', name_ar: 'كوب سحري', image_url: '', section: 'mugs', sort_order: 2, active: true },
   { id: 'pt-magic-2', name: 'MUG MAGIC 2 PHASES', name_ar: 'كوب سحري ثنائي', image_url: '', section: 'mugs', sort_order: 3, active: true },
+  { id: 'pt-frame-1', name: '1 FRAME', name_ar: 'إطار واحد', image_url: '', section: 'poster', sort_order: 4, active: true },
+  { id: 'pt-frame-3', name: '3 FRAME', name_ar: '3 إطارات', image_url: '', section: 'poster', sort_order: 5, active: true },
+  { id: 'pt-frame-4', name: '4 FRAME', name_ar: '4 إطارات', image_url: '', section: 'poster', sort_order: 6, active: true },
 ];
 
 export const DEMO_SECTIONS: SectionItem[] = [
   { id: 'sec-mugs', slug: 'mugs', title_en: 'MUGS', title_ar: 'أكواب', image_url: '', link: '/mugs', sort_order: 1, active: true },
   { id: 'sec-poster', slug: 'poster', title_en: 'POSTER', title_ar: 'إطار', image_url: '', link: '/section/poster', sort_order: 2, active: true },
-  { id: 'sec-puzzle', slug: 'puzzle', title_en: 'INFINITE PUZZEL', title_ar: 'إطارات سداسية', image_url: '', link: '/section/puzzle', sort_order: 3, active: true },
+  { id: 'sec-puzzle', slug: 'puzzle', title_en: 'INFINITE PUZZEL', title_ar: 'إطارات سداسية', image_url: '', link: '/puzzle', sort_order: 3, active: true },
   { id: 'sec-custom', slug: 'custom-order', title_en: 'CUSTOM ORDER', title_ar: 'طلب مخصص', image_url: '', link: '/custom-order', sort_order: 4, active: true },
 ];
 
 export const DEMO_HERO_SLIDES: HeroSlide[] = [
   { id: 'slide-1', image_url: '', link: '/category/anime', sort_order: 1, active: true },
   { id: 'slide-2', image_url: '', link: '/section/poster', sort_order: 2, active: true },
-  { id: 'slide-3', image_url: '', link: '/section/puzzle', sort_order: 3, active: true },
+  { id: 'slide-3', image_url: '', link: '/puzzle', sort_order: 3, active: true },
 ];
 
 const DEMO_PRODUCT_SPECS: Array<{

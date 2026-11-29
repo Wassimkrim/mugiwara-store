@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
-import { motion, useReducedMotion } from 'motion/react';
+import { Link, useNavigate, useNavigationType } from 'react-router-dom';
+import { LayoutGroup, motion, useReducedMotion } from 'motion/react';
 import PageShell from '../components/PageShell';
 import ProductCard from '../components/ProductCard';
 import BottomSectionCards from '../components/BottomSectionCards';
@@ -11,7 +11,9 @@ import HeroBanner from '../components/HeroBanner';
 import { useStore } from '../context/StoreContext';
 import { getTrendingProducts } from '../services/products';
 import { getCanonicalUrl, resolveAbsoluteUrl, usePageSeo } from '../lib/seo';
-import type { Product } from '../types/store';
+import { productMatchesTypeFilter } from '../lib/variants';
+import { MOTION_SPRINGS, useSkipCategorySlide } from '../lib/motion';
+import type { Category, Product } from '../types/store';
 
 export default function HomePage() {
   const {
@@ -21,14 +23,71 @@ export default function HomePage() {
     products,
     loading,
   } = useStore();
+  const navigate = useNavigate();
+  const navType = useNavigationType();
   const prefersReducedMotion = useReducedMotion();
+  const skipSlide = useSkipCategorySlide();
 
   const [promoIdx, setPromoIdx] = useState(0);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(15);
   const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
   const [trendingLoading, setTrendingLoading] = useState(true);
+  const [pendingCategory, setPendingCategory] = useState<Category | null>(null);
   const productsSectionRef = useRef<HTMLElement | null>(null);
+  const catBarScrollRef = useRef<HTMLDivElement | null>(null);
+  const pendingTargetRef = useRef<string | null>(null);
+  const committedRef = useRef(false);
+  const safetyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (navType === 'POP') {
+      setPendingCategory(null);
+      pendingTargetRef.current = null;
+      committedRef.current = false;
+      if (safetyTimerRef.current !== null) {
+        window.clearTimeout(safetyTimerRef.current);
+        safetyTimerRef.current = null;
+      }
+    }
+  }, [navType]);
+
+  useEffect(() => {
+    return () => {
+      if (safetyTimerRef.current !== null) {
+        window.clearTimeout(safetyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const commitCategoryNav = (cat: Category, lowMotion = false) => {
+    if (committedRef.current) return;
+    committedRef.current = true;
+    if (safetyTimerRef.current !== null) {
+      window.clearTimeout(safetyTimerRef.current);
+      safetyTimerRef.current = null;
+    }
+    navigate(`/category/${cat.slug}`, {
+      state: lowMotion ? { lowMotionFade: true } : { fromCategoryTap: true },
+    });
+  };
+
+  const handleTapCategory = (cat: Category) => {
+    if (pendingTargetRef.current) return;
+    pendingTargetRef.current = cat.id;
+    committedRef.current = false;
+
+    if (skipSlide) {
+      commitCategoryNav(cat, true);
+      return;
+    }
+
+    setPendingCategory(cat);
+    catBarScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
+    safetyTimerRef.current = window.setTimeout(() => {
+      commitCategoryNav(cat, false);
+    }, 450);
+  };
 
   const handleSelectProductType = (typeId: string) => {
     setSelectedTypeId(typeId);
@@ -105,8 +164,16 @@ export default function HomePage() {
 
   const mugsCategories = useMemo(() => {
     const filtered = categories.filter((c) => !c.section || c.section === 'mugs');
-    return filtered.length > 0 ? filtered : categories;
+    const list = filtered.length > 0 ? filtered : categories;
+    return [...list].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   }, [categories]);
+
+  const orderedMugsCategories = useMemo(() => {
+    if (!pendingCategory) return mugsCategories;
+    const match = mugsCategories.find((c) => c.id === pendingCategory.id);
+    if (!match) return mugsCategories;
+    return [match, ...mugsCategories.filter((c) => c.id !== match.id)];
+  }, [mugsCategories, pendingCategory]);
 
   const mugsProductTypes = useMemo(() => {
     const filtered = productTypes.filter((pt) => pt.section === 'mugs');
@@ -116,10 +183,10 @@ export default function HomePage() {
   const trendingOrFilteredProducts = useMemo(() => {
     if (selectedTypeId) {
       const fromCatalog = products.filter(
-        (p) => p.active && p.section === 'mugs' && p.product_type_id === selectedTypeId
+        (p) => p.active && p.section === 'mugs' && productMatchesTypeFilter(p, selectedTypeId)
       );
       if (fromCatalog.length > 0) return fromCatalog;
-      return trendingProducts.filter((p) => p.product_type_id === selectedTypeId);
+      return trendingProducts.filter((p) => productMatchesTypeFilter(p, selectedTypeId));
     }
     return trendingProducts;
   }, [trendingProducts, products, selectedTypeId]);
@@ -170,48 +237,85 @@ export default function HomePage() {
         </h2>
 
         <div
-          className="w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm"
+          className={`w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm ${
+            pendingCategory ? 'pointer-events-none' : ''
+          }`}
           style={{ backgroundColor: 'var(--color-pill-dark)' }}
         >
-          <div className="flex items-center justify-between lg:justify-around gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar">
-            {mugsCategories.map((cat) => (
-              <motion.div
-                key={cat.id}
-                whileHover={prefersReducedMotion ? undefined : { scale: 1.07 }}
-                whileTap={prefersReducedMotion ? undefined : { scale: 0.94 }}
-                className="shrink-0"
-              >
-                <Link
-                  to={`/category/${cat.slug}`}
-                  className="flex flex-col items-center group focus-visible:outline-2 focus-visible:outline-white rounded-xl p-0.5"
-                >
-                  <div
-                    className="h-[50px] w-[50px] sm:h-[66px] sm:w-[66px] lg:h-[74px] lg:w-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm"
-                    style={{ backgroundColor: 'var(--color-blue-primary)' }}
+          <LayoutGroup id="mugs-categories-bar">
+            <motion.div
+              ref={catBarScrollRef}
+              layoutScroll
+              initial={false}
+              className="flex items-center justify-between lg:justify-around gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar"
+            >
+              {orderedMugsCategories.map((cat) => {
+                const isPending = pendingCategory?.id === cat.id;
+                const enableLayout = !skipSlide && navType !== 'POP';
+                const slideTransition = enableLayout
+                  ? MOTION_SPRINGS.categorySlide
+                  : { duration: 0 };
+                return (
+                  <motion.button
+                    key={cat.id}
+                    type="button"
+                    layout={enableLayout ? 'position' : false}
+                    layoutId={`mugs-cat-item-${cat.id}`}
+                    initial={false}
+                    transition={slideTransition}
+                    whileHover={
+                      prefersReducedMotion || pendingCategory ? undefined : { scale: 1.07 }
+                    }
+                    whileTap={
+                      prefersReducedMotion || pendingCategory ? undefined : { scale: 0.94 }
+                    }
+                    onClick={() => handleTapCategory(cat)}
+                    className="shrink-0 flex flex-col items-center group focus-visible:outline-2 focus-visible:outline-white rounded-xl p-0.5 cursor-pointer"
                   >
-                    {cat.image_url ? (
-                      <img
-                        src={cat.image_url}
-                        alt={cat.name}
-                        loading="lazy"
-                        referrerPolicy="no-referrer"
-                        className="h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span className="font-latin text-xs sm:text-sm text-white/85">
-                        {cat.name.slice(0, 2)}
-                      </span>
-                    )}
-                  </div>
-                  <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
-                    {cat.name}
-                  </span>
-                </Link>
-              </motion.div>
-            ))}
-          </div>
+                    <motion.div
+                      layout={enableLayout}
+                      transition={slideTransition}
+                      onLayoutAnimationComplete={() => {
+                        if (isPending && pendingTargetRef.current === cat.id) {
+                          commitCategoryNav(cat, false);
+                        }
+                      }}
+                      className={`h-[50px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
+                        isPending
+                          ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
+                          : 'w-[50px] sm:w-[66px] lg:w-[74px]'
+                      }`}
+                      style={{ backgroundColor: 'var(--color-blue-primary)' }}
+                    >
+                      {cat.image_url ? (
+                        <img
+                          src={cat.image_url}
+                          alt={cat.name}
+                          loading="lazy"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="font-latin text-xs sm:text-sm text-white/85">
+                          {isPending ? cat.name : cat.name.slice(0, 2)}
+                        </span>
+                      )}
+                    </motion.div>
+                    <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
+                      {cat.name}
+                    </span>
+                  </motion.button>
+                );
+              })}
+            </motion.div>
+          </LayoutGroup>
         </div>
       </section>
+
+      <motion.div
+        animate={{ opacity: pendingCategory ? 0.4 : 1 }}
+        transition={{ duration: 0.15 }}
+      >
 
       {/* Products Title + 3 Product Type Cards (MUG, MUG MAGIC, MUG MAGIC 2 PHASES) */}
       <section aria-label="Product types" className="mt-4">
@@ -342,6 +446,7 @@ export default function HomePage() {
 
       {/* 3 Bottom Section Cards: POSTER, INFINITE PUZZEL, CUSTOM ORDER */}
       <BottomSectionCards />
+      </motion.div>
     </PageShell>
   );
 }

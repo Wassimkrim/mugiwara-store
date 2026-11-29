@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import React, { useCallback, useEffect, useMemo } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { StoreProvider, useStore } from './context/StoreContext';
 import { CartProvider } from './context/CartContext';
@@ -13,6 +13,7 @@ import HomePage from './pages/HomePage';
 import ProductDetailPage from './pages/ProductDetailPage';
 import CategoryPage from './pages/CategoryPage';
 import SectionsPage from './pages/SectionsPage';
+import Puzzle from './pages/Puzzle';
 import CustomOrderPage from './pages/CustomOrderPage';
 import About from './pages/About';
 import Contact from './pages/Contact';
@@ -27,6 +28,7 @@ function scrollToTopInstant() {
 function StorefrontRoutes() {
   const { settings } = useStore();
   const location = useLocation();
+  const navType = useNavigationType();
   const isAdminRoute = location.pathname.startsWith('/admin');
 
   const handleExitComplete = useCallback(() => {
@@ -78,13 +80,30 @@ function StorefrontRoutes() {
   const centerLogo = location.pathname === '/' || location.pathname === '/sections';
   const mirrorBg =
     location.pathname.startsWith('/product/') || location.pathname === '/custom-order';
+  const routeTransitionKey = location.pathname.startsWith('/category/')
+    ? '/category'
+    : location.pathname;
+  const navState =
+    (location.state as { fromCategoryTap?: boolean; lowMotionFade?: boolean } | null) || null;
+  const pageTransitionMode = useMemo(
+    () => ({
+      isPop: navType === 'POP',
+      skipOuterEnter: Boolean(navState?.fromCategoryTap),
+      lowMotionFade: Boolean(navState?.lowMotionFade),
+    }),
+    [navType, navState?.fromCategoryTap, navState?.lowMotionFade]
+  );
 
   return (
     <>
       <SplashLogo />
       <PageShell isRootShell centerLogo={centerLogo} mirrorBg={mirrorBg}>
-        <AnimatePresence mode="wait" onExitComplete={handleExitComplete}>
-          <PageTransition key={location.pathname}>
+        <AnimatePresence
+          mode="wait"
+          custom={pageTransitionMode}
+          onExitComplete={handleExitComplete}
+        >
+          <PageTransition key={routeTransitionKey} mode={pageTransitionMode}>
             <Routes location={location}>
               <Route path="/" element={<SectionsPage />} />
               <Route path="/sections" element={<SectionsPage />} />
@@ -92,7 +111,8 @@ function StorefrontRoutes() {
               <Route path="/section/mugs" element={<HomePage />} />
               <Route path="/category/:slug" element={<CategoryPage />} />
               <Route path="/section/poster" element={<CategoryPage sectionMode="poster" />} />
-              <Route path="/section/puzzle" element={<CategoryPage sectionMode="puzzle" />} />
+              <Route path="/puzzle" element={<Puzzle />} />
+              <Route path="/section/puzzle" element={<Navigate to="/puzzle" replace />} />
               <Route path="/product/:id" element={<ProductDetailPage />} />
               <Route path="/custom-order" element={<CustomOrderPage />} />
               <Route path="/about" element={<About />} />

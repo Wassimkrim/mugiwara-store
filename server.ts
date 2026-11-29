@@ -90,6 +90,33 @@ async function startServer() {
     }
   });
 
+  // Cached proxy for Supabase Storage public assets
+  app.get('/sb-storage/*', async (req, res) => {
+    try {
+      const splat = (req.params as Record<string, string>)[0] || '';
+      if (!splat || splat.includes('..')) {
+        res.status(400).send('Invalid path');
+        return;
+      }
+      const upstreamUrl = `${supabaseUrl}/storage/v1/object/public/${splat}`;
+      const upstreamRes = await fetch(upstreamUrl);
+      if (!upstreamRes.ok) {
+        res.status(upstreamRes.status).send('Upstream error');
+        return;
+      }
+      const contentType = upstreamRes.headers.get('content-type');
+      if (contentType) {
+        res.setHeader('Content-Type', contentType);
+      }
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      const buf = Buffer.from(await upstreamRes.arrayBuffer());
+      res.send(buf);
+    } catch (err) {
+      console.error('Storage proxy error:', err);
+      res.status(502).send('Storage proxy error');
+    }
+  });
+
   if (!isProd) {
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -97,7 +124,17 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, 'dist')));
+    app.use(
+      express.static(path.resolve(__dirname, 'dist'), {
+        maxAge: '1y',
+        immutable: true,
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.html')) {
+            res.setHeader('Cache-Control', 'no-cache');
+          }
+        },
+      })
+    );
     app.get('*', (req, res) => {
       res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
     });

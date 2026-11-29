@@ -13,12 +13,20 @@ import {
   subscribeToStorefrontChanges,
   type StorefrontSnapshot,
 } from '../services/storeService';
-import type { OrderItemPayload, Product, ProductColor, StoreSettings } from '../types/store';
+import type {
+  OrderItemPayload,
+  Product,
+  ProductColor,
+  PuzzleCell,
+  PuzzleSummary,
+  StoreSettings,
+} from '../types/store';
 
 interface OrderModalState {
   open: boolean;
   items: OrderItemPayload[];
   singleProduct?: Product;
+  isDirectOrder?: boolean;
   initialQty?: number;
 }
 
@@ -26,7 +34,19 @@ interface StoreContextValue extends StorefrontSnapshot {
   loading: boolean;
   refreshStorefront: () => Promise<void>;
   orderModal: OrderModalState;
-  openSingleProductOrder: (product: Product, qty?: number, selectedColor?: ProductColor) => void;
+  openSingleProductOrder: (
+    product: Product,
+    qty?: number,
+    selectedColor?: ProductColor,
+    selectedType?: { type_id: string; name: string; extra: number; image?: string },
+    selectedSize?: { name: string; extra: number; image?: string },
+    displayImage?: string
+  ) => void;
+  openPuzzleOrder: (params: {
+    cells: PuzzleCell[];
+    price: number;
+    summary: PuzzleSummary;
+  }) => void;
   openCartOrder: (items: OrderItemPayload[]) => void;
   closeOrderModal: () => void;
   cartIconRef: React.RefObject<HTMLButtonElement | null>;
@@ -97,6 +117,9 @@ export function applyDynamicTheme(settings: StoreSettings) {
     root.style.setProperty('--font-arabic', `"${arabicCfg.family}", "Cairo", sans-serif`);
   }
   root.style.setProperty('--font-arabic-weight', String(arabicCfg.weight || 400));
+  const localScale = typeof window !== 'undefined' ? localStorage.getItem('mugiwara_font_scale') : null;
+  const fontScale = localScale ? parseFloat(localScale) : (typeof settings.font_scale === 'number' ? settings.font_scale : 1);
+  root.style.setProperty('--font-scale', String(fontScale));
 
   // Google Fonts dynamic loader
   const googleFamilies: string[] = [];
@@ -205,7 +228,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, [refreshStorefront]);
 
   const openSingleProductOrder = useCallback(
-    (product: Product, qty = 1, selectedColor?: ProductColor) => {
+    (
+      product: Product,
+      qty = 1,
+      selectedColor?: ProductColor,
+      selectedType?: { type_id: string; name: string; extra: number; image?: string },
+      selectedSize?: { name: string; extra: number; image?: string },
+      displayImage?: string
+    ) => {
+      const typeExtra = selectedType ? Math.max(0, Number(selectedType.extra) || 0) : 0;
+      const sizeExtra = selectedSize ? Math.max(0, Number(selectedSize.extra) || 0) : 0;
+      const extra = typeExtra + sizeExtra;
       setOrderModal({
         open: true,
         items: [
@@ -215,13 +248,48 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             color: selectedColor?.name,
             color_ar: selectedColor?.name_ar,
             color_hex: selectedColor?.hex,
+            type_id: selectedType?.type_id,
+            type_name: selectedType?.name,
+            ...(selectedSize ? { size: selectedSize.name } : {}),
+            extra,
             name: product.name,
-            price: product.price,
-            image: selectedColor?.image || product.images?.[0],
+            price: product.price + extra,
+            image:
+              displayImage ||
+              selectedSize?.image ||
+              selectedType?.image ||
+              selectedColor?.image ||
+              product.images?.[0],
           },
         ],
         singleProduct: product,
+        isDirectOrder: true,
         initialQty: qty,
+      });
+    },
+    []
+  );
+
+  const openPuzzleOrder = useCallback(
+    (params: {
+      cells: PuzzleCell[];
+      price: number;
+      summary: PuzzleSummary;
+    }) => {
+      setOrderModal({
+        open: true,
+        items: [
+          {
+            kind: 'puzzle',
+            qty: 1,
+            cells: params.cells,
+            name: 'INFINITE PUZZEL',
+            price: params.price,
+            puzzle_summary: params.summary,
+          },
+        ],
+        singleProduct: undefined,
+        isDirectOrder: true,
       });
     },
     []
@@ -232,6 +300,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       open: true,
       items,
       singleProduct: undefined,
+      isDirectOrder: false,
     });
   }, []);
 
@@ -247,6 +316,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         refreshStorefront,
         orderModal,
         openSingleProductOrder,
+        openPuzzleOrder,
         openCartOrder,
         closeOrderModal,
         cartIconRef,

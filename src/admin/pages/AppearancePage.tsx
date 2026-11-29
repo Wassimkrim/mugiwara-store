@@ -22,6 +22,7 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
   const { showToast } = useAdminToast();
   const [fonts, setFonts] = useState<StoreFontsConfig>(settings.fonts || DEFAULT_FONTS_CONFIG);
   const [colors, setColors] = useState({ ...DEFAULT_STORE_COLORS, ...settings.colors });
+  const [fontScale, setFontScale] = useState<number>(settings.font_scale ?? 1);
   const [palette, setPalette] = useState<ColorPaletteItem[]>(
     settings.color_palette || DEFAULT_COLOR_PALETTE
   );
@@ -30,8 +31,8 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
 
   // Live preview in document while editing
   useEffect(() => {
-    applyDynamicTheme({ ...settings, fonts, colors });
-  }, [fonts, colors, settings]);
+    applyDynamicTheme({ ...settings, fonts, colors, font_scale: fontScale });
+  }, [fonts, colors, fontScale, settings]);
 
   const handleSaveAll = async () => {
     setSaving(true);
@@ -40,9 +41,10 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
         saveSettingKey('fonts', fonts),
         saveSettingKey('colors', colors),
         saveSettingKey('color_palette', palette),
+        saveSettingKey('font_scale', fontScale),
       ]);
       await onRefresh();
-      showToast('success', 'تم حفظ المظهر والخطوط والألوان');
+      showToast('success', 'تم حفظ المظهر والخطوط والألوان وحجم الخط');
     } catch {
       showToast('error', 'تعذر حفظ الإعدادات');
     } finally {
@@ -103,6 +105,21 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
           <p className="font-arabic text-xs text-slate-500">معاينة حية للخطوط المختارة:</p>
           <p dir="ltr" className="font-latin text-xl text-[#00AEEF]">MUGIWARA STORE — 1200 DA</p>
           <p className="font-arabic text-lg text-[#1B5870]">للطلبات الخاصة — كوب أنمي بجودة عالية</p>
+        </div>
+
+        <div>
+          <label className="block font-arabic text-xs text-slate-600 mb-1">
+            التحكم في حجم الخط العام ({Math.round(fontScale * 100)}%)
+          </label>
+          <input
+            type="range"
+            min={0.8}
+            max={1.4}
+            step={0.05}
+            value={fontScale}
+            onChange={(e) => setFontScale(Number(e.target.value))}
+            className="w-full max-w-xs accent-[#00AEEF]"
+          />
         </div>
       </div>
 

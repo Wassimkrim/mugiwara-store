@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Eye, Flame, Loader2, Pin, PinOff, RefreshCw, Save, ShoppingCart } from 'lucide-react';
+import NumberInput from '../components/NumberInput';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
 import {
@@ -128,7 +129,7 @@ export default function TrendingPage({
         </div>
         <div>
           <label className="block font-arabic text-xs text-slate-600 mb-1">عدد المنتجات</label>
-          <input type="number" min={1} max={60} dir="ltr" value={config.limit} onChange={(e) => setConfig({ ...config, limit: Number(e.target.value) || 15 })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-xs" />
+          <NumberInput min={1} max={60} emptyFallback={15} value={config.limit} onValueChange={(v) => setConfig((prev) => ({ ...prev, limit: v ?? 15 }))} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-xs" />
         </div>
       </div>
 
