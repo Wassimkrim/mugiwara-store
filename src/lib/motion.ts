@@ -1,17 +1,17 @@
-import { useReducedMotion } from 'motion/react';
+import { useEffect, useState } from 'react';
 import type { Transition, Variants } from 'motion/react';
 
 export const MOTION_DURATIONS = {
   micro: 0.16,
   fast: 0.2,
-  page: 0.3,
-  pageExit: 0.15,
-  entrance: 0.42,
-  reduced: 0.15,
-  splashHoldMs: 600,
-  splashExit: 0.3,
+  page: 0.24,
+  pageExit: 0.14,
+  entrance: 0.34,
+  reduced: 0.12,
+  splashHoldMs: 180,
+  splashExit: 0.2,
   bgDrift: 16,
-  imageFade: 0.25,
+  imageFade: 0.2,
 } as const;
 
 export const MOTION_EASE = {
@@ -32,11 +32,37 @@ export const VIEWPORT_ONCE = {
   margin: '-10%',
 } as const;
 
-export const STAGGER_STEP = 0.04;
-export const MAX_STAGGER_ITEMS = 12;
+export const STAGGER_STEP = 0.035;
+export const MAX_STAGGER_ITEMS = 10;
+
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
 
 export function useAppReducedMotion(): boolean {
-  return Boolean(useReducedMotion());
+  const [reduced, setReduced] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return window.matchMedia(REDUCED_MOTION_QUERY).matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mql = window.matchMedia(REDUCED_MOTION_QUERY);
+    setReduced(mql.matches);
+    const onChange = (event: MediaQueryListEvent) => {
+      setReduced(event.matches);
+    };
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    }
+    mql.addListener(onChange);
+    return () => mql.removeListener(onChange);
+  }, []);
+
+  return reduced;
 }
 
 export function useSkipCategorySlide(): boolean {

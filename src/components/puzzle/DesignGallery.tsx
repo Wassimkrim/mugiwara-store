@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ImagePlus, Plus, Search, Sparkles } from 'lucide-react';
 import { optimizeStorageUrl } from '../../lib/media';
+import { guardSectionProducts } from '../../services/products';
 import type { Category, Product, PuzzleCell } from '../../types/store';
 import { getPuzzleProductSquareImage, validatePuzzleImageFile } from './puzzleLayout';
 
@@ -29,16 +30,15 @@ export default function DesignGallery({
   const [selectedCatId, setSelectedCatId] = useState<string>('all');
 
   const puzzleProducts = useMemo(
-    () => products.filter((p) => p.section === 'puzzle' && p.active !== false),
+    () => guardSectionProducts(products.filter((p) => p.active !== false), 'puzzle'),
     [products]
   );
 
   const availableCategories = useMemo(() => {
-    const ids = new Set(puzzleProducts.map((p) => p.category_id).filter(Boolean));
     return categories
-      .filter((c) => ids.has(c.id))
+      .filter((c) => c.section === 'puzzle' && c.active !== false)
       .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  }, [puzzleProducts, categories]);
+  }, [categories]);
 
   const filteredProducts = useMemo(() => {
     const q = search.trim().toLowerCase();

@@ -1,12 +1,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import {
   DEFAULT_STORE_SETTINGS,
-  DEMO_CATEGORIES,
-  DEMO_HERO_SLIDES,
-  DEMO_PRODUCTS,
-  DEMO_PRODUCT_TYPES,
   DEMO_SECTIONS,
-  DEMO_SUB_FILTERS,
 } from '../data/demoData';
 import {
   fetchStorefrontSnapshot,
@@ -105,7 +100,7 @@ export function applyDynamicTheme(settings: StoreSettings) {
     family: settings.fonts?.arabic_name || 'Abdo Logo',
     weight: 400,
     source: 'file' as const,
-    url: settings.fonts?.arabic_url || '/fonts/AbdoLogo-Regular.ttf',
+    url: settings.fonts?.arabic_url || '',
   };
 
   if (latinCfg.family) {
@@ -117,6 +112,16 @@ export function applyDynamicTheme(settings: StoreSettings) {
     root.style.setProperty('--font-arabic', `"${arabicCfg.family}", "Cairo", sans-serif`);
   }
   root.style.setProperty('--font-arabic-weight', String(arabicCfg.weight || 400));
+  const arabicScale =
+    typeof arabicCfg.scale === 'number' && Number.isFinite(arabicCfg.scale)
+      ? arabicCfg.scale
+      : 1.22;
+  root.style.setProperty('--font-arabic-scale', String(arabicScale));
+  const arabicTracking =
+    typeof arabicCfg.letter_spacing === 'number' && Number.isFinite(arabicCfg.letter_spacing)
+      ? arabicCfg.letter_spacing
+      : 0;
+  root.style.setProperty('--font-arabic-tracking', `${arabicTracking}em`);
   const localScale = typeof window !== 'undefined' ? localStorage.getItem('mugiwara_font_scale') : null;
   const fontScale = localScale ? parseFloat(localScale) : (typeof settings.font_scale === 'number' ? settings.font_scale : 1);
   root.style.setProperty('--font-scale', String(fontScale));
@@ -196,12 +201,7 @@ export function applyDynamicTheme(settings: StoreSettings) {
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [snapshot, setSnapshot] = useState<StorefrontSnapshot>({
     settings: DEFAULT_STORE_SETTINGS,
-    categories: DEMO_CATEGORIES,
-    subFilters: DEMO_SUB_FILTERS,
-    productTypes: DEMO_PRODUCT_TYPES,
     sections: DEMO_SECTIONS,
-    heroSlides: DEMO_HERO_SLIDES,
-    products: DEMO_PRODUCTS,
     deliveryRates: [],
     usingDemoFallback: true,
   });

@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { X, ZoomIn } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import ProductCard, { computeDiscountPercent } from '../components/ProductCard';
@@ -8,48 +8,112 @@ import ProductVariantSelectors from '../components/ProductVariantSelectors';
 import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
 import LoadMorePill from '../components/LoadMorePill';
+import ProductGridSkeleton from '../components/ProductSkeleton';
 import { useStore } from '../context/StoreContext';
 import { useCart } from '../context/CartContext';
-import { trackProductEvent } from '../services/products';
+import {
+  fetchMayYouLikeProducts,
+  fetchSectionProductTypes,
+  getProductById,
+  guardSectionProducts,
+  subscribeToSectionChanges,
+  trackProductEvent,
+} from '../services/products';
 import { SafeRichText } from '../utils/safeRichText';
 import { useProductSeo } from '../lib/seo';
+import { useAppReducedMotion } from '../lib/motion';
 import {
   getAvailableProductSizes,
+  getOptionImages,
+  getOptionPrimaryImage,
   getProductSizeOptions,
   getProductTypeOptions,
 } from '../lib/variants';
-import type { ProductColor } from '../types/store';
+import type { Product, ProductType } from '../types/store';
+
+type GallerySource = 'type' | 'size' | 'product';
 
 export default function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { products, productTypes, settings, openSingleProductOrder, cartIconRef } = useStore();
+  const { settings, openSingleProductOrder, cartIconRef } = useStore();
   const { addToCart } = useCart();
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useAppReducedMotion();
 
-  const product = useMemo(
-    () => products.find((p) => p.id === id) || products[0],
-    [products, id]
-  );
+  const [product, setProduct] = useState<Product | null>(null);
+  const [loadingProduct, setLoadingProduct] = useState(true);
+  const [sectionProductTypes, setSectionProductTypes] = useState<ProductType[]>([]);
+  const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
 
   const [activeImgIdx, setActiveImgIdx] = useState(0);
-  const [mainImageOverride, setMainImageOverride] = useState<string | null>(null);
+  const [activeGallerySource, setActiveGallerySource] = useState<GallerySource>('product');
   const [loadedImages, setLoadedImages] = useState<Record<string, boolean>>({});
-  const [selectedColor, setSelectedColor] = useState<ProductColor | null>(null);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
   const [selectedSizeName, setSelectedSizeName] = useState<string | null>(null);
   const [zoomOpen, setZoomOpen] = useState(false);
   const [relatedLimit, setRelatedLimit] = useState(10);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
-  const productColors = useMemo(
-    () => (Array.isArray(product?.colors) ? product.colors.filter((c) => c && c.hex) : []),
-    [product]
-  );
+  const lastInitProductIdRef = React.useRef<string | null>(null);
+
+  const loadProductData = useCallback(async () => {
+    if (!id) {
+      setProduct(null);
+      setSectionProductTypes([]);
+      setRelatedProducts([]);
+      setLoadingProduct(false);
+      return;
+    }
+
+    try {
+      const found = await getProductById(id);
+      if (!found || found.active === false) {
+        setProduct(null);
+        setSectionProductTypes([]);
+        setRelatedProducts([]);
+        return;
+      }
+
+      setProduct(found);
+      const [types, related] = await Promise.all([
+        fetchSectionProductTypes(found.section),
+        fetchMayYouLikeProducts({
+          section: found.section,
+          categoryId: found.category_id,
+          excludeProductId: found.id,
+          limit: 9,
+        }),
+      ]);
+      setSectionProductTypes(types);
+      setRelatedProducts(guardSectionProducts(related, found.section));
+    } catch {
+      // Keep current state on transient errors
+    } finally {
+      setLoadingProduct(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    lastInitProductIdRef.current = null;
+    setLoadingProduct(true);
+    setRelatedLimit(10);
+    void loadProductData();
+  }, [loadProductData]);
+
+  useEffect(() => {
+    if (!product?.section) return;
+    return subscribeToSectionChanges({
+      section: product.section,
+      categoryId: product.category_id,
+      onUpdate: () => {
+        void loadProductData();
+      },
+    });
+  }, [product?.section, product?.category_id, loadProductData]);
 
   const typeOptions = useMemo(
-    () => getProductTypeOptions(product, productTypes),
-    [product, productTypes]
+    () => getProductTypeOptions(product, sectionProductTypes),
+    [product, sectionProductTypes]
   );
 
   const availableTypeOptions = useMemo(
@@ -60,15 +124,7 @@ export default function ProductDetailPage() {
   const sizeOptions = useMemo(() => getProductSizeOptions(product), [product]);
   const availableSizeOptions = useMemo(() => getAvailableProductSizes(product), [product]);
 
-  const images = useMemo(() => product?.images?.filter(Boolean) || [], [product]);
-
-  // Always show 3 thumbnail boxes on the layout to match 2EME_PAGE cleanly
-  const thumbSlots = useMemo(() => {
-    if (images.length >= 3) return images.slice(0, 3);
-    return [images[0] || '', images[1] || '', images[2] || ''];
-  }, [images]);
-
-  const lastInitProductIdRef = React.useRef<string | null>(null);
+  const productImages = useMemo(() => product?.images?.filter(Boolean) || [], [product]);
 
   useEffect(() => {
     const pid = product?.id || null;
@@ -77,60 +133,57 @@ export default function ProductDetailPage() {
     lastInitProductIdRef.current = pid;
 
     setActiveImgIdx(0);
-    const firstAvailableColor = productColors.find((c) => c.in_stock) || null;
-    setSelectedColor(firstAvailableColor);
 
-    const isVariantSection = product?.section === 'mugs' || product?.section === 'poster';
     const firstAvailableType =
-      isVariantSection && availableTypeOptions.length > 0 ? availableTypeOptions[0] : null;
+      availableTypeOptions.length > 0 ? availableTypeOptions[0] : null;
     setSelectedTypeId(firstAvailableType ? firstAvailableType.productType.id : null);
 
     const firstAvailableSize =
-      product?.section === 'poster' && availableSizeOptions.length > 0
-        ? availableSizeOptions[0]
-        : null;
+      availableSizeOptions.length > 0 ? availableSizeOptions[0] : null;
     setSelectedSizeName(firstAvailableSize ? firstAvailableSize.name : null);
 
-    if (firstAvailableSize?.image) {
-      setMainImageOverride(firstAvailableSize.image);
-    } else if (firstAvailableType?.variant?.image) {
-      setMainImageOverride(firstAvailableType.variant.image);
-    } else if (firstAvailableColor?.image) {
-      setMainImageOverride(firstAvailableColor.image);
+    const typeImgs = getOptionImages(firstAvailableType?.variant);
+    const sizeImgs = getOptionImages(firstAvailableSize);
+
+    if (typeImgs.length > 0) {
+      setActiveGallerySource('type');
+    } else if (sizeImgs.length > 0) {
+      setActiveGallerySource('size');
     } else {
-      setMainImageOverride(null);
+      setActiveGallerySource('product');
     }
 
     trackProductEvent(pid, 'view');
-  }, [product?.id, product?.section, productColors, availableTypeOptions, availableSizeOptions]);
+  }, [product?.id, availableTypeOptions, availableSizeOptions]);
 
   // If productTypes load after product on initial mount, select first available type cleanly
   useEffect(() => {
-    if (product?.section !== 'mugs' && product?.section !== 'poster') return;
     if (availableTypeOptions.length === 0) return;
     if (selectedTypeId && availableTypeOptions.some((o) => o.productType.id === selectedTypeId)) {
       return;
     }
     const firstType = availableTypeOptions[0];
     setSelectedTypeId(firstType.productType.id);
-    if (firstType.variant?.image && !mainImageOverride) {
-      setMainImageOverride(firstType.variant.image);
+    if (getOptionImages(firstType.variant).length > 0 && activeGallerySource === 'product') {
+      setActiveGallerySource('type');
+      setActiveImgIdx(0);
     }
-  }, [product?.id, product?.section, availableTypeOptions, selectedTypeId, mainImageOverride]);
+  }, [product?.id, availableTypeOptions, selectedTypeId, activeGallerySource]);
 
   useEffect(() => {
     const urls = new Set<string>();
-    for (const u of images) {
+    for (const u of productImages) {
       if (u) urls.add(u);
     }
     for (const opt of typeOptions) {
-      if (opt.variant?.image) urls.add(opt.variant.image);
+      for (const u of getOptionImages(opt.variant)) {
+        urls.add(u);
+      }
     }
     for (const sz of sizeOptions) {
-      if (sz.image) urls.add(sz.image);
-    }
-    for (const col of productColors) {
-      if (col.image) urls.add(col.image);
+      for (const u of getOptionImages(sz)) {
+        urls.add(u);
+      }
     }
 
     urls.forEach((url) => {
@@ -143,18 +196,7 @@ export default function ProductDetailPage() {
       img.src = url;
       if (img.complete) markReady();
     });
-  }, [product?.id, images, typeOptions, sizeOptions, productColors]);
-
-  const relatedProducts = useMemo(() => {
-    if (!product) return [];
-    const sameCat = products.filter(
-      (p) => p.id !== product.id && (p.category_id === product.category_id || p.section === product.section)
-    );
-    const others = products.filter(
-      (p) => p.id !== product.id && !sameCat.some((s) => s.id === p.id)
-    );
-    return [...sameCat, ...others];
-  }, [products, product]);
+  }, [product?.id, productImages, typeOptions, sizeOptions]);
 
   useProductSeo({
     product,
@@ -162,6 +204,69 @@ export default function ProductDetailPage() {
     currencyLabel: settings.currency_label,
     fallbackImage: settings.logo_url,
   });
+
+  const showTypesRow = availableTypeOptions.length > 0;
+  const selectedTypeOption = useMemo(
+    () =>
+      showTypesRow
+        ? availableTypeOptions.find((o) => o.productType.id === selectedTypeId) ||
+          availableTypeOptions[0]
+        : null,
+    [showTypesRow, availableTypeOptions, selectedTypeId]
+  );
+
+  const showSizesRow = sizeOptions.length > 0;
+  const selectedSizeOption = useMemo(
+    () =>
+      showSizesRow
+        ? availableSizeOptions.find((s) => s.name === selectedSizeName) ||
+          availableSizeOptions[0] ||
+          null
+        : null,
+    [showSizesRow, availableSizeOptions, selectedSizeName]
+  );
+
+  const selectedTypeImages = useMemo(
+    () => getOptionImages(selectedTypeOption?.variant),
+    [selectedTypeOption]
+  );
+
+  const selectedSizeImages = useMemo(
+    () => getOptionImages(selectedSizeOption),
+    [selectedSizeOption]
+  );
+
+  const galleryImages = useMemo(() => {
+    if (activeGallerySource === 'type' && selectedTypeImages.length > 0) {
+      return selectedTypeImages;
+    }
+    if (activeGallerySource === 'size' && selectedSizeImages.length > 0) {
+      return selectedSizeImages;
+    }
+    if (activeGallerySource === 'product') {
+      return productImages;
+    }
+    if (selectedTypeImages.length > 0) return selectedTypeImages;
+    if (selectedSizeImages.length > 0) return selectedSizeImages;
+    return productImages;
+  }, [activeGallerySource, selectedTypeImages, selectedSizeImages, productImages]);
+
+  // Show 3 thumbnail slots minimum; expand up to 6 when variant/product has more photos
+  const thumbSlots = useMemo(() => {
+    if (galleryImages.length > 3) return galleryImages.slice(0, 6);
+    if (galleryImages.length === 3) return galleryImages;
+    return [galleryImages[0] || '', galleryImages[1] || '', galleryImages[2] || ''];
+  }, [galleryImages]);
+
+  if (loadingProduct) {
+    return (
+      <PageShell mirrorBg>
+        <div className="mt-2">
+          <ProductGridSkeleton count={5} />
+        </div>
+      </PageShell>
+    );
+  }
 
   if (!product) {
     return (
@@ -180,18 +285,6 @@ export default function ProductDetailPage() {
     );
   }
 
-  const isMug = product.section === 'mugs';
-  const isPoster = product.section === 'poster';
-  const showTypesRow = (isMug || isPoster) && availableTypeOptions.length > 0;
-  const selectedTypeOption = showTypesRow
-    ? availableTypeOptions.find((o) => o.productType.id === selectedTypeId) || availableTypeOptions[0]
-    : null;
-
-  const showSizesRow = isPoster && sizeOptions.length > 0;
-  const selectedSizeOption = showSizesRow
-    ? availableSizeOptions.find((s) => s.name === selectedSizeName) || availableSizeOptions[0] || null
-    : null;
-
   const typeExtra = selectedTypeOption ? selectedTypeOption.extra : 0;
   const sizeExtra = selectedSizeOption ? selectedSizeOption.extra : 0;
   const totalExtra = typeExtra + sizeExtra;
@@ -200,21 +293,17 @@ export default function ProductDetailPage() {
     product.old_price && product.old_price > product.price ? product.old_price + totalExtra : null;
   const discount = computeDiscountPercent(product.price, product.old_price);
   const currency = settings.currency_label || 'DA';
-  const activeImage = mainImageOverride || images[activeImgIdx] || images[0] || '';
-  const hasColors = productColors.length > 0;
-  const showColors = isMug && hasColors;
+  const safeImgIdx = activeImgIdx < galleryImages.length ? activeImgIdx : 0;
+  const activeImage = galleryImages[safeImgIdx] || galleryImages[0] || productImages[0] || '';
   const hasAvailableSizeIfNeeded = !showSizesRow || Boolean(selectedSizeOption);
-  const canOrder =
-    product.in_stock &&
-    hasAvailableSizeIfNeeded &&
-    (!showColors || Boolean(selectedColor?.in_stock));
+  const canOrder = product.in_stock && hasAvailableSizeIfNeeded;
 
   const selectedTypePayload = selectedTypeOption
     ? {
         type_id: selectedTypeOption.productType.id,
         name: selectedTypeOption.productType.name,
         extra: selectedTypeOption.extra,
-        image: selectedTypeOption.variant?.image || undefined,
+        image: getOptionPrimaryImage(selectedTypeOption.variant),
       }
     : undefined;
 
@@ -222,7 +311,7 @@ export default function ProductDetailPage() {
     ? {
         name: selectedSizeOption.name,
         extra: selectedSizeOption.extra,
-        image: selectedSizeOption.image || undefined,
+        image: getOptionPrimaryImage(selectedSizeOption),
       }
     : undefined;
 
@@ -231,14 +320,13 @@ export default function ProductDetailPage() {
   };
 
   const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX === null || images.length <= 1) return;
+    if (touchStartX === null || galleryImages.length <= 1) return;
     const diff = e.changedTouches[0].clientX - touchStartX;
     if (Math.abs(diff) > 40) {
-      setMainImageOverride(null);
       if (diff < 0) {
-        setActiveImgIdx((i) => (i + 1) % images.length);
+        setActiveImgIdx((i) => (i + 1) % galleryImages.length);
       } else {
-        setActiveImgIdx((i) => (i - 1 + images.length) % images.length);
+        setActiveImgIdx((i) => (i - 1 + galleryImages.length) % galleryImages.length);
       }
     }
     setTouchStartX(null);
@@ -246,11 +334,11 @@ export default function ProductDetailPage() {
 
   return (
     <PageShell mirrorBg>
-      {/* Desktop 2-column layout (>=1024px), stacked single-column on mobile exactly matching 2EME_PAGE */}
+      {/* Desktop 2-column layout (>=1024px), stacked single-column on mobile */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6 items-start">
         {/* Big White Rounded Product Card */}
         <div className="lg:col-span-7 rounded-[24px] bg-white p-3 sm:p-4 shadow-[0_4px_18px_rgba(0,110,160,0.12)]">
-          {/* Large Main Image (swipeable + tap to zoom + 200ms crossfade + gray placeholder) */}
+          {/* Large Main Image */}
           <div
             onClick={() => activeImage && setZoomOpen(true)}
             onTouchStart={handleTouchStart}
@@ -295,22 +383,22 @@ export default function ProductDetailPage() {
             )}
           </div>
 
-          {/* 3 Small Thumbnails Row */}
+          {/* Thumbnails Row (3 slots default, expands cleanly up to 6 for multi-image options) */}
           <div className="mt-2.5 grid grid-cols-3 gap-2 max-w-[270px] sm:max-w-[320px]">
             {thumbSlots.map((thumb, idx) => {
-              const isThumbSelected = mainImageOverride
-                ? Boolean(thumb && thumb === mainImageOverride)
-                : activeImgIdx === idx;
+              const isThumbSelected = Boolean(thumb) && safeImgIdx === idx;
               return (
                 <button
-                  key={idx}
+                  key={`${thumb || 'empty'}-${idx}`}
                   type="button"
+                  disabled={!thumb}
                   onClick={() => {
-                    setMainImageOverride(null);
-                    setActiveImgIdx(idx);
+                    if (thumb) setActiveImgIdx(idx);
                   }}
                   aria-label={`View image ${idx + 1}`}
-                  className={`aspect-square overflow-hidden rounded-[8px] bg-black border-2 transition-all cursor-pointer ${
+                  className={`aspect-square overflow-hidden rounded-[8px] bg-black border-2 transition-all ${
+                    thumb ? 'cursor-pointer' : 'cursor-default'
+                  } ${
                     isThumbSelected
                       ? 'border-[#00AEEF] ring-2 ring-[#00AEEF]/30'
                       : 'border-transparent opacity-85 hover:opacity-100'
@@ -330,7 +418,7 @@ export default function ProductDetailPage() {
             })}
           </div>
 
-          {/* Product Name + Price + Old Price + Red 10% OFF Badge */}
+          {/* Product Name + Price + Old Price + Red Discount Badge */}
           <div className="mt-3 px-0.5">
             <h1
               className="font-latin text-lg sm:text-2xl uppercase leading-tight"
@@ -360,24 +448,18 @@ export default function ProductDetailPage() {
               </AnimatePresence>
 
               {discount > 0 && (
-                <motion.span
-                  animate={prefersReducedMotion ? undefined : { scale: [1, 1.05, 1] }}
-                  transition={
-                    prefersReducedMotion
-                      ? undefined
-                      : { duration: 2.2, repeat: Infinity, ease: 'easeInOut' }
-                  }
+                <span
                   className="rounded-lg px-3 py-1 font-latin text-xs sm:text-sm text-white shadow-sm"
                   style={{ backgroundColor: 'var(--color-red-accent)' }}
                 >
                   {discount}% OFF
-                </motion.span>
+                </span>
               )}
             </div>
           </div>
         </div>
 
-        {/* Right Column on Desktop / Directly Below Card on Mobile: Types + Sizes + Color Swatches + CTA Buttons + Description */}
+        {/* Right Column on Desktop / Directly Below Card on Mobile: Types + Variables/Sizes + CTA Buttons + Description */}
         <div className="lg:col-span-5 flex flex-col gap-3">
           <ProductVariantSelectors
             showTypesRow={showTypesRow}
@@ -386,8 +468,14 @@ export default function ProductDetailPage() {
             selectedTypeId={selectedTypeOption?.productType.id || null}
             onSelectType={(opt) => {
               setSelectedTypeId(opt.productType.id);
-              if (opt.variant?.image) {
-                setMainImageOverride(opt.variant.image);
+              setActiveImgIdx(0);
+              const imgs = getOptionImages(opt.variant);
+              if (imgs.length > 0) {
+                setActiveGallerySource('type');
+              } else if (selectedSizeImages.length > 0) {
+                setActiveGallerySource('size');
+              } else {
+                setActiveGallerySource('product');
               }
             }}
             showSizesRow={showSizesRow}
@@ -396,17 +484,14 @@ export default function ProductDetailPage() {
             selectedSizeName={selectedSizeOption?.name || null}
             onSelectSize={(sz) => {
               setSelectedSizeName(sz.name);
-              if (sz.image) {
-                setMainImageOverride(sz.image);
-              }
-            }}
-            showColors={showColors}
-            productColors={productColors}
-            selectedColor={selectedColor}
-            onSelectColor={(col) => {
-              setSelectedColor(col);
-              if (col.image) {
-                setMainImageOverride(col.image);
+              setActiveImgIdx(0);
+              const imgs = getOptionImages(sz);
+              if (imgs.length > 0) {
+                setActiveGallerySource('size');
+              } else if (selectedTypeImages.length > 0) {
+                setActiveGallerySource('type');
+              } else {
+                setActiveGallerySource('product');
               }
             }}
           />
@@ -419,7 +504,7 @@ export default function ProductDetailPage() {
               openSingleProductOrder(
                 product,
                 1,
-                showColors ? selectedColor || undefined : undefined,
+                undefined,
                 selectedTypePayload,
                 selectedSizePayload,
                 activeImage || undefined
@@ -433,7 +518,7 @@ export default function ProductDetailPage() {
               : 'نفذت الكمية'}
           </button>
 
-          {/* Two side-by-side buttons: GRAY "اضف الى السلة" (left) & GREEN "للطلبات الخاصة" (right) */}
+          {/* Two side-by-side buttons: GRAY "اضف الى السلة" & GREEN "للطلبات الخاصة" */}
           <div className="grid grid-cols-2 gap-2.5">
             <button
               type="button"
@@ -444,7 +529,7 @@ export default function ProductDetailPage() {
                   1,
                   e.currentTarget,
                   cartIconRef.current,
-                  showColors ? selectedColor || undefined : undefined,
+                  undefined,
                   selectedTypePayload,
                   selectedSizePayload,
                   activeImage || undefined
@@ -465,12 +550,12 @@ export default function ProductDetailPage() {
             </Link>
           </div>
 
-          {/* Big White Rounded Box = Product Description / Details */}
+          {/* Product Description / Details */}
           <div
             dir="rtl"
             className="rounded-[24px] bg-white p-5 shadow-[0_4px_16px_rgba(0,110,160,0.08)] min-h-[190px]"
           >
-            <h2 className="font-arabic text-base text-[#1B5870] mb-2">
+            <h2 className="font-arabic text-base sm:text-lg text-[#1B5870] mb-2">
               تفاصيل المنتج
             </h2>
             <SafeRichText
@@ -485,25 +570,32 @@ export default function ProductDetailPage() {
       </div>
 
       {/* MAY YOU LIKE */}
-      <section aria-label="May you like" className="mt-6">
-        <h2
-          className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
-          style={{ color: 'var(--color-red-accent)' }}
-        >
-          {settings.interface_texts?.may_you_like_title || 'MAY YOU LIKE'}
-        </h2>
+      {relatedProducts.length > 0 && (
+        <section aria-label="May you like" className="mt-6">
+          <h2
+            className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
+            style={{ color: 'var(--color-red-accent)' }}
+          >
+            {settings.interface_texts?.may_you_like_title || 'MAY YOU LIKE'}
+          </h2>
 
-        <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-          {relatedProducts.slice(0, relatedLimit).map((item, idx) => (
-            <ProductCard key={item.id} product={item} index={idx} />
-          ))}
-        </div>
+          <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            {relatedProducts.slice(0, relatedLimit).map((item, idx) => (
+              <ProductCard
+                key={item.id}
+                product={item}
+                productTypes={sectionProductTypes}
+                index={idx}
+              />
+            ))}
+          </div>
 
-        <LoadMorePill
-          visible={relatedLimit < relatedProducts.length}
-          onClick={() => setRelatedLimit((n) => n + 10)}
-        />
-      </section>
+          <LoadMorePill
+            visible={relatedLimit < relatedProducts.length}
+            onClick={() => setRelatedLimit((n) => n + 10)}
+          />
+        </section>
+      )}
 
       <BottomFooterBar />
       <BottomSectionCards />

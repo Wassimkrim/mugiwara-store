@@ -16,9 +16,15 @@ import {
 import { usePuzzleDraft } from '../components/puzzle/usePuzzleDraft';
 import { useStore } from '../context/StoreContext';
 import { useCart } from '../context/CartContext';
+import {
+  fetchSectionCategories,
+  fetchSectionProducts,
+  guardSectionProducts,
+  subscribeToSectionChanges,
+} from '../services/products';
 import { DEFAULT_PUZZLE_CONFIG } from '../data/demoData';
 import { getCanonicalUrl, usePageSeo } from '../lib/seo';
-import type { Product, PuzzleCell } from '../types/store';
+import type { Category, Product, PuzzleCell } from '../types/store';
 
 class PuzzleErrorBoundary extends React.Component<{ children: React.ReactNode }, { hasError: boolean }> {
   state = { hasError: false };
@@ -49,8 +55,37 @@ export default function Puzzle() {
   const [searchParams, setSearchParams] = useSearchParams();
   const editCartId = searchParams.get('edit');
 
-  const { settings, products, categories, loading, openPuzzleOrder } = useStore();
+  const { settings, openPuzzleOrder } = useStore();
   const { items: cartItems, addPuzzleToCart, updatePuzzleCartItem, setIsCartOpen } = useCart();
+
+  const [puzzleProducts, setPuzzleProducts] = useState<Product[]>([]);
+  const [puzzleCategories, setPuzzleCategories] = useState<Category[]>([]);
+  const [puzzleLoading, setPuzzleLoading] = useState(true);
+
+  const loadPuzzleData = useCallback(async () => {
+    try {
+      const [prods, cats] = await Promise.all([
+        fetchSectionProducts({ section: 'puzzle' }),
+        fetchSectionCategories('puzzle'),
+      ]);
+      setPuzzleProducts(guardSectionProducts(prods, 'puzzle'));
+      setPuzzleCategories(cats.filter((c) => c.section === 'puzzle' && c.active !== false));
+    } catch {
+      // Keep current state on transient errors
+    } finally {
+      setPuzzleLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadPuzzleData();
+    return subscribeToSectionChanges({
+      section: 'puzzle',
+      onUpdate: () => {
+        void loadPuzzleData();
+      },
+    });
+  }, [loadPuzzleData]);
 
   const config = settings.puzzle_config || DEFAULT_PUZZLE_CONFIG;
   const currency = settings.currency_label || 'DA';
@@ -244,7 +279,7 @@ export default function Puzzle() {
           <HoneycombCanvas
             config={config}
             cells={cells}
-            products={products}
+            products={puzzleProducts}
             customUrls={customUrls}
             selectedSlot={selectedEmptySlot}
             movingFromSlot={movingFromSlot}
@@ -267,10 +302,10 @@ export default function Puzzle() {
           />
 
           <DesignGallery
-            products={products}
-            categories={categories}
+            products={puzzleProducts}
+            categories={puzzleCategories}
             cells={cells}
-            loading={loading}
+            loading={puzzleLoading}
             replacingSlot={replacingSlot}
             onAddDesign={handleAddDesign}
             onSelectCustomFiles={(files) => setCropQueue(files)}

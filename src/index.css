@@ -7,9 +7,7 @@
     local("Abdo Logo Regular"),
     local("AbdoLogo-Regular"),
     local("AbdoLogo"),
-    local("ABDOL LOGO"),
-    url("/fonts/AbdoLogo-Regular.woff2") format("woff2"),
-    url("/fonts/AbdoLogo-Regular.ttf") format("truetype");
+    local("ABDOL LOGO");
   font-weight: 400;
   font-style: normal;
   font-display: swap;
@@ -18,6 +16,8 @@
 :root {
   --font-latin: "Barlow", sans-serif;
   --font-arabic: "Abdo Logo", "Cairo", sans-serif;
+  --font-arabic-scale: 1.22;
+  --font-arabic-tracking: 0em;
 
   --color-blue-primary: #00AEEF;
   --color-blue-mid: #00B8F1;
@@ -41,6 +41,7 @@ html {
   font-family: var(--font-latin), var(--font-arabic);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
   overflow-x: hidden;
 }
 
@@ -52,6 +53,14 @@ body {
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
+  overscroll-behavior-y: contain;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
 }
 
 .font-latin {
@@ -62,7 +71,15 @@ body {
 .font-arabic {
   font-family: var(--font-arabic);
   font-weight: var(--font-arabic-weight, 400);
+  letter-spacing: var(--font-arabic-tracking, 0em);
   font-synthesis: none;
+  --text-xs: calc(0.75rem * var(--font-arabic-scale, 1.22));
+  --text-sm: calc(0.875rem * var(--font-arabic-scale, 1.22));
+  --text-base: calc(1rem * var(--font-arabic-scale, 1.22));
+  --text-lg: calc(1.125rem * var(--font-arabic-scale, 1.22));
+  --text-xl: calc(1.25rem * var(--font-arabic-scale, 1.22));
+  --text-2xl: calc(1.5rem * var(--font-arabic-scale, 1.22));
+  --text-3xl: calc(1.875rem * var(--font-arabic-scale, 1.22));
 }
 
 .text-outline-blue {

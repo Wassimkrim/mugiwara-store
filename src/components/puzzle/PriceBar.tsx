@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ShoppingBag, ShoppingCart, Trash2 } from 'lucide-react';
+import { Trash2 } from 'lucide-react';
 import type { PuzzlePricingResult } from './puzzleLayout';
 
 interface PriceBarProps {
@@ -100,10 +100,9 @@ export default function PriceBar({
           type="button"
           disabled={!canCheckout}
           onClick={onOrderNow}
-          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 font-arabic text-sm sm:text-base text-white shadow-sm transition-transform active:scale-[0.98] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+          className="min-h-[46px] inline-flex items-center justify-center rounded-[14px] px-4 py-2.5 font-arabic text-sm sm:text-base text-white shadow-sm transition-all active:scale-95 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
           style={{ backgroundColor: 'var(--color-red-accent)' }}
         >
-          <ShoppingBag className="h-4 w-4 shrink-0" />
           <span>اطلب من هنا</span>
         </button>
 
@@ -111,10 +110,9 @@ export default function PriceBar({
           type="button"
           disabled={!canCheckout}
           onClick={onAddToCart}
-          className="min-h-[44px] inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 font-arabic text-sm sm:text-base text-white shadow-sm transition-transform active:scale-[0.98] disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
+          className="min-h-[46px] inline-flex items-center justify-center rounded-[14px] px-4 py-2.5 font-arabic text-sm sm:text-base text-white shadow-sm transition-all active:scale-95 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed"
           style={{ backgroundColor: 'var(--color-gray-btn)' }}
         >
-          <ShoppingCart className="h-4 w-4 shrink-0" />
           <span>{isEditingCart ? 'تحديث السلة' : 'اضف الى السلة'}</span>
         </button>
       </div>

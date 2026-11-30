@@ -1,4 +1,5 @@
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
+import { useAppReducedMotion } from '../lib/motion';
 import type { ProductType } from '../types/store';
 
 interface ProductTypesRowProps {
@@ -16,7 +17,7 @@ export default function ProductTypesRow({
   onSelectType,
   labelColorClass = 'text-[#00A3E0]',
 }: ProductTypesRowProps) {
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useAppReducedMotion();
 
   if (types.length === 0) return null;
 

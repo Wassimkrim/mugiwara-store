@@ -41,12 +41,14 @@ export const DEFAULT_FONTS_CONFIG = {
     family: 'Abdo Logo',
     weight: 400,
     source: 'file' as const,
-    url: '/fonts/AbdoLogo-Regular.ttf',
+    url: '',
+    scale: 1.22,
+    letter_spacing: 0,
   },
   latin_name: 'Barlow',
   latin_url: '',
   arabic_name: 'Abdo Logo',
-  arabic_url: '/fonts/AbdoLogo-Regular.ttf',
+  arabic_url: '',
 };
 
 export const DEFAULT_STORE_COLORS = {
@@ -86,7 +88,12 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   currency_label: 'DA',
   maintenance_mode: false,
   maintenance_message: 'المتجر في وضع الصيانة حالياً، سنعود قريباً!',
-  hero_interval_seconds: 4.5,
+  hero_interval_seconds: 5,
+  hero_config: {
+    mugs: { interval: 5, button_text: 'للطلبات الخاصة', button_link: '/custom-order' },
+    poster: { interval: 5, button_text: 'للطلبات الخاصة', button_link: '/custom-order' },
+    puzzle: { interval: 5, button_text: 'للطلبات الخاصة', button_link: '/custom-order' },
+  },
   promo_strip: {
     text: 'توصيل سريع عبر ZR EXPRESS لجميع الولايات 58 — الدفع عند الاستلام',
     link: '/',
@@ -97,6 +104,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
         text: 'توصيل سريع عبر ZR EXPRESS لجميع الولايات 58 — الدفع عند الاستلام',
         text_en: 'Fast delivery via ZR EXPRESS across 58 wilayas — Cash on delivery',
         link: '/',
+        section: 'mugs',
         active: true,
       },
     ],
@@ -130,12 +138,17 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
 };
 
 export const DEMO_CATEGORIES: Category[] = [
-  { id: 'cat-anime', slug: 'anime', name: 'ANIME', name_ar: 'أنمي', image_url: '', sort_order: 1, active: true },
-  { id: 'cat-gift', slug: 'gift', name: 'GIFT', name_ar: 'هدايا', image_url: '', sort_order: 2, active: true },
-  { id: 'cat-serie', slug: 'serie', name: 'SERIE', name_ar: 'مسلسلات', image_url: '', sort_order: 3, active: true },
-  { id: 'cat-clubs', slug: 'clubs', name: 'CLUBS', name_ar: 'أندية', image_url: '', sort_order: 4, active: true },
-  { id: 'cat-games', slug: 'games', name: 'GAMES', name_ar: 'ألعاب', image_url: '', sort_order: 5, active: true },
-  { id: 'cat-comics', slug: 'comics', name: 'COMICS', name_ar: 'كوميكس', image_url: '', sort_order: 6, active: true },
+  { id: 'cat-anime', slug: 'anime', name: 'ANIME', name_ar: 'أنمي', image_url: '', section: 'mugs', sort_order: 1, active: true },
+  { id: 'cat-gift', slug: 'gift', name: 'GIFT', name_ar: 'هدايا', image_url: '', section: 'mugs', sort_order: 2, active: true },
+  { id: 'cat-serie', slug: 'serie', name: 'SERIE', name_ar: 'مسلسلات', image_url: '', section: 'mugs', sort_order: 3, active: true },
+  { id: 'cat-clubs', slug: 'clubs', name: 'CLUBS', name_ar: 'أندية', image_url: '', section: 'mugs', sort_order: 4, active: true },
+  { id: 'cat-games', slug: 'games', name: 'GAMES', name_ar: 'ألعاب', image_url: '', section: 'mugs', sort_order: 5, active: true },
+  { id: 'cat-comics', slug: 'comics', name: 'COMICS', name_ar: 'كوميكس', image_url: '', section: 'mugs', sort_order: 6, active: true },
+  { id: 'cat-poster-anime', slug: 'poster-anime', name: 'ANIME', name_ar: 'أنمي', image_url: '', section: 'poster', sort_order: 1, active: true },
+  { id: 'cat-poster-serie', slug: 'poster-serie', name: 'SERIE', name_ar: 'مسلسلات', image_url: '', section: 'poster', sort_order: 2, active: true },
+  { id: 'cat-poster-comics', slug: 'poster-comics', name: 'COMICS', name_ar: 'كوميكس', image_url: '', section: 'poster', sort_order: 3, active: true },
+  { id: 'cat-puzzle-anime', slug: 'puzzle-anime', name: 'ANIME', name_ar: 'أنمي', image_url: '', section: 'puzzle', sort_order: 1, active: true },
+  { id: 'cat-puzzle-games', slug: 'puzzle-games', name: 'GAMES', name_ar: 'ألعاب', image_url: '', section: 'puzzle', sort_order: 2, active: true },
 ];
 
 export const DEMO_SUB_FILTERS: SubFilter[] = [
@@ -160,6 +173,14 @@ export const DEMO_SUB_FILTERS: SubFilter[] = [
   { id: 'sf-game-elden', category_id: 'cat-games', name: 'ELDEN RING', sort_order: 3 },
   { id: 'sf-comic-batman', category_id: 'cat-comics', name: 'BATMAN', sort_order: 1 },
   { id: 'sf-comic-spider', category_id: 'cat-comics', name: 'SPIDER-MAN', sort_order: 2 },
+  { id: 'sf-poster-one-piece', category_id: 'cat-poster-anime', name: 'ONE PIECE', sort_order: 1 },
+  { id: 'sf-poster-naruto', category_id: 'cat-poster-anime', name: 'NARUTO', sort_order: 2 },
+  { id: 'sf-poster-peaky', category_id: 'cat-poster-serie', name: 'PEAKY BLINDERS', sort_order: 1 },
+  { id: 'sf-poster-spider', category_id: 'cat-poster-comics', name: 'SPIDER-MAN', sort_order: 1 },
+  { id: 'sf-puzzle-one-piece', category_id: 'cat-puzzle-anime', name: 'ONE PIECE', sort_order: 1 },
+  { id: 'sf-puzzle-naruto', category_id: 'cat-puzzle-anime', name: 'NARUTO', sort_order: 2 },
+  { id: 'sf-puzzle-dragon-ball', category_id: 'cat-puzzle-anime', name: 'DRAGON BALL', sort_order: 3 },
+  { id: 'sf-puzzle-elden', category_id: 'cat-puzzle-games', name: 'ELDEN RING', sort_order: 1 },
 ];
 
 export const DEMO_PRODUCT_TYPES: ProductType[] = [
@@ -179,9 +200,9 @@ export const DEMO_SECTIONS: SectionItem[] = [
 ];
 
 export const DEMO_HERO_SLIDES: HeroSlide[] = [
-  { id: 'slide-1', image_url: '', link: '/category/anime', sort_order: 1, active: true },
-  { id: 'slide-2', image_url: '', link: '/section/poster', sort_order: 2, active: true },
-  { id: 'slide-3', image_url: '', link: '/puzzle', sort_order: 3, active: true },
+  { id: 'slide-1', image_url: '', link: '/mugs', section: 'mugs', sort_order: 1, active: true },
+  { id: 'slide-2', image_url: '', link: '/section/poster', section: 'poster', sort_order: 2, active: true },
+  { id: 'slide-3', image_url: '', link: '/puzzle', section: 'puzzle', sort_order: 3, active: true },
 ];
 
 const DEMO_PRODUCT_SPECS: Array<{
@@ -218,15 +239,15 @@ const DEMO_PRODUCT_SPECS: Array<{
   { id: 'prod-19', name: 'MUG FC BARCELONA', price: 1200, old_price: 1400, category_id: 'cat-clubs', sub_filter_id: 'sf-club-fcb', product_type_id: 'pt-mug', section: 'mugs', is_trending: false, is_featured: false, description: 'كوب نادي برشلونة 330 مل.' },
   { id: 'prod-20', name: 'MUG VALORANT JETT', price: 1300, old_price: null, category_id: 'cat-games', sub_filter_id: 'sf-game-valorant', product_type_id: 'pt-mug', section: 'mugs', is_trending: false, is_featured: false, description: 'كوب جيت من لعبة فالورانت.' },
   { id: 'prod-21', name: 'MUG BATMAN GOTHAM', price: 1550, old_price: 1800, category_id: 'cat-comics', sub_filter_id: 'sf-comic-batman', product_type_id: 'pt-magic', section: 'mugs', is_trending: false, is_featured: false, description: 'كوب سحري لباتمان بشعار غوثام المضيء عند الحرارة.' },
-  { id: 'prod-22', name: 'POSTER WANTED LUFFY', price: 1800, old_price: 2200, category_id: 'cat-anime', sub_filter_id: 'sf-one-piece', product_type_id: null, section: 'poster', is_trending: true, is_featured: true, description: 'بوستر مؤطر فاخر مقاس 30x40 سم بزجاج حماية وطباعة فائقة الدقة.' },
-  { id: 'prod-23', name: 'POSTER ZORO WANO', price: 1900, old_price: 2300, category_id: 'cat-anime', sub_filter_id: 'sf-one-piece', product_type_id: null, section: 'poster', is_trending: true, is_featured: false, description: 'إطار خشبي أنيق لتصميم زورو في آرك وانو 30x40 سم.' },
-  { id: 'prod-24', name: 'POSTER AKATSUKI CLOUDS', price: 1800, old_price: null, category_id: 'cat-anime', sub_filter_id: 'sf-naruto', product_type_id: null, section: 'poster', is_trending: false, is_featured: false, description: 'إطار جداري فني بتصميم الأكاتسوكي.' },
-  { id: 'prod-25', name: 'POSTER SHELBY CO', price: 2000, old_price: 2400, category_id: 'cat-serie', sub_filter_id: 'sf-serie-peaky', product_type_id: null, section: 'poster', is_trending: false, is_featured: false, description: 'لوحة جدارية مؤطرة لمسلسل بيكي بلايندرز.' },
-  { id: 'prod-26', name: 'POSTER SPIDER VERSE', price: 1850, old_price: 2100, category_id: 'cat-comics', sub_filter_id: 'sf-comic-spider', product_type_id: null, section: 'poster', is_trending: false, is_featured: false, description: 'بوستر سبايدرمان مؤطر 30x40 سم.' },
-  { id: 'prod-27', name: 'PUZZLE HEX ONE PIECE', price: 2400, old_price: 2800, category_id: 'cat-anime', sub_filter_id: 'sf-one-piece', product_type_id: null, section: 'puzzle', is_trending: true, is_featured: true, description: 'إطارات سداسية (Infinite Puzzel) قابلة للتوسيع والتثبيت المغناطيسي/اللاصق بدون حفر.' },
-  { id: 'prod-28', name: 'PUZZLE HEX NARUTO', price: 2400, old_price: 2800, category_id: 'cat-anime', sub_filter_id: 'sf-naruto', product_type_id: null, section: 'puzzle', is_trending: true, is_featured: false, description: 'طقم إطارات سداسية بتصميم ناروتو 3 قطع عالية الدقة.' },
-  { id: 'prod-29', name: 'PUZZLE HEX ELDEN RING', price: 2600, old_price: null, category_id: 'cat-games', sub_filter_id: 'sf-game-elden', product_type_id: null, section: 'puzzle', is_trending: false, is_featured: false, description: 'إطارات سداسية فاخرة لعشاق ألعاب الفيديو.' },
-  { id: 'prod-30', name: 'PUZZLE HEX DRAGON BALL', price: 2400, old_price: 2700, category_id: 'cat-anime', sub_filter_id: 'sf-dragon-ball', product_type_id: null, section: 'puzzle', is_trending: false, is_featured: false, description: 'إطارات سداسية بتصميم دراغون بول زد.' },
+  { id: 'prod-22', name: 'POSTER WANTED LUFFY', price: 1800, old_price: 2200, category_id: 'cat-poster-anime', sub_filter_id: 'sf-poster-one-piece', product_type_id: null, section: 'poster', is_trending: true, is_featured: true, description: 'بوستر مؤطر فاخر مقاس 30x40 سم بزجاج حماية وطباعة فائقة الدقة.' },
+  { id: 'prod-23', name: 'POSTER ZORO WANO', price: 1900, old_price: 2300, category_id: 'cat-poster-anime', sub_filter_id: 'sf-poster-one-piece', product_type_id: null, section: 'poster', is_trending: true, is_featured: false, description: 'إطار خشبي أنيق لتصميم زورو في آرك وانو 30x40 سم.' },
+  { id: 'prod-24', name: 'POSTER AKATSUKI CLOUDS', price: 1800, old_price: null, category_id: 'cat-poster-anime', sub_filter_id: 'sf-poster-naruto', product_type_id: null, section: 'poster', is_trending: false, is_featured: false, description: 'إطار جداري فني بتصميم الأكاتسوكي.' },
+  { id: 'prod-25', name: 'POSTER SHELBY CO', price: 2000, old_price: 2400, category_id: 'cat-poster-serie', sub_filter_id: 'sf-poster-peaky', product_type_id: null, section: 'poster', is_trending: false, is_featured: false, description: 'لوحة جدارية مؤطرة لمسلسل بيكي بلايندرز.' },
+  { id: 'prod-26', name: 'POSTER SPIDER VERSE', price: 1850, old_price: 2100, category_id: 'cat-poster-comics', sub_filter_id: 'sf-poster-spider', product_type_id: null, section: 'poster', is_trending: false, is_featured: false, description: 'بوستر سبايدرمان مؤطر 30x40 سم.' },
+  { id: 'prod-27', name: 'PUZZLE HEX ONE PIECE', price: 2400, old_price: 2800, category_id: 'cat-puzzle-anime', sub_filter_id: 'sf-puzzle-one-piece', product_type_id: null, section: 'puzzle', is_trending: true, is_featured: true, description: 'إطارات سداسية (Infinite Puzzel) قابلة للتوسيع والتثبيت المغناطيسي/اللاصق بدون حفر.' },
+  { id: 'prod-28', name: 'PUZZLE HEX NARUTO', price: 2400, old_price: 2800, category_id: 'cat-puzzle-anime', sub_filter_id: 'sf-puzzle-naruto', product_type_id: null, section: 'puzzle', is_trending: true, is_featured: false, description: 'طقم إطارات سداسية بتصميم ناروتو 3 قطع عالية الدقة.' },
+  { id: 'prod-29', name: 'PUZZLE HEX ELDEN RING', price: 2600, old_price: null, category_id: 'cat-puzzle-games', sub_filter_id: 'sf-puzzle-elden', product_type_id: null, section: 'puzzle', is_trending: false, is_featured: false, description: 'إطارات سداسية فاخرة لعشاق ألعاب الفيديو.' },
+  { id: 'prod-30', name: 'PUZZLE HEX DRAGON BALL', price: 2400, old_price: 2700, category_id: 'cat-puzzle-anime', sub_filter_id: 'sf-puzzle-dragon-ball', product_type_id: null, section: 'puzzle', is_trending: false, is_featured: false, description: 'إطارات سداسية بتصميم دراغون بول زد.' },
 ];
 
 export const DEMO_PRODUCTS: Product[] = DEMO_PRODUCT_SPECS.map((item, idx) => ({

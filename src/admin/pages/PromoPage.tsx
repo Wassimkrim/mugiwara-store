@@ -1,20 +1,32 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Megaphone, Plus, Save, Trash2 } from 'lucide-react';
 import { useAdminToast } from '../components/Toast';
 import { saveSettingKey } from '../../services/adminService';
-import type { PromoMessage, StoreSettings } from '../../types/store';
+import type { PromoMessage, SectionKey, StoreSettings } from '../../types/store';
 
 interface PromoPageProps {
   settings: StoreSettings;
   onRefresh: () => Promise<void>;
 }
 
+const SECTION_TABS: Array<{ key: SectionKey; label: string; defaultLink: string }> = [
+  { key: 'mugs', label: 'أكواب', defaultLink: '/mugs' },
+  { key: 'poster', label: 'إطار', defaultLink: '/section/poster' },
+  { key: 'puzzle', label: 'إطارات سداسية', defaultLink: '/puzzle' },
+];
+
 export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
   const { showToast } = useAdminToast();
+  const [activeSection, setActiveSection] = useState<SectionKey>('mugs');
   const [enabled, setEnabled] = useState(settings.promo_strip?.enabled !== false);
   const [messages, setMessages] = useState<PromoMessage[]>(() => {
     const existing = settings.promo_strip?.messages || [];
-    if (existing.length > 0) return existing;
+    if (existing.length > 0) {
+      return existing.map((m) => ({
+        ...m,
+        section: m.section || 'mugs',
+      }));
+    }
     if (settings.promo_strip?.text) {
       return [
         {
@@ -22,6 +34,7 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
           text: settings.promo_strip.text,
           text_en: '',
           link: settings.promo_strip.link || '/mugs',
+          section: 'mugs',
           active: true,
         },
       ];
@@ -30,14 +43,34 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
   });
   const [saving, setSaving] = useState(false);
 
+  const countsBySection = useMemo(() => {
+    const counts: Record<SectionKey, number> = { mugs: 0, poster: 0, puzzle: 0 };
+    for (const m of messages) {
+      const sec: SectionKey = m.section || 'mugs';
+      if (sec in counts) counts[sec] += 1;
+    }
+    return counts;
+  }, [messages]);
+
+  const sectionMessages = useMemo(
+    () => messages.filter((m) => (m.section || 'mugs') === activeSection),
+    [messages, activeSection]
+  );
+
+  const defaultLinkForSection =
+    SECTION_TABS.find((t) => t.key === activeSection)?.defaultLink || '/mugs';
+  const activeSectionLabel =
+    SECTION_TABS.find((t) => t.key === activeSection)?.label || 'أكواب';
+
   const addMessage = () => {
     setMessages((prev) => [
       ...prev,
       {
-        id: `promo-${Date.now()}`,
+        id: `promo-${activeSection}-${Date.now()}`,
         text: '',
         text_en: '',
-        link: '/mugs',
+        link: defaultLinkForSection,
+        section: activeSection,
         starts_at: '',
         ends_at: '',
         active: true,
@@ -52,11 +85,16 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
   const handleSave = async () => {
     setSaving(true);
     try {
-      const clean = messages.filter((m) => m.text.trim());
+      const clean = messages
+        .filter((m) => m.text.trim())
+        .map((m) => ({
+          ...m,
+          section: m.section || 'mugs',
+        }));
       await saveSettingKey('promo_strip', {
         enabled,
-        text: clean[0]?.text || '',
-        link: clean[0]?.link || '/sections',
+        text: clean.find((m) => (m.section || 'mugs') === 'mugs')?.text || clean[0]?.text || '',
+        link: clean.find((m) => (m.section || 'mugs') === 'mugs')?.link || '/mugs',
         messages: clean,
       });
       await onRefresh();
@@ -73,7 +111,9 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <Megaphone className="h-5 w-5 text-[#00AEEF]" />
-          <h2 className="font-arabic text-xl font-bold text-[#1B5870]">الشريط الترويجي</h2>
+          <h2 className="font-arabic text-xl font-bold text-[#1B5870]">
+            الشريط الترويجي — {activeSectionLabel}
+          </h2>
         </div>
 
         <div className="flex items-center gap-2">
@@ -83,7 +123,7 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
             className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 py-2 font-arabic text-xs text-[#1B5870] cursor-pointer"
           >
             <Plus className="h-4 w-4" />
-            <span>إضافة رسالة</span>
+            <span>إضافة رسالة ({activeSectionLabel})</span>
           </button>
           <button
             type="button"
@@ -97,11 +137,39 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
         </div>
       </div>
 
+      {/* Section Tabs */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white border border-slate-200 p-2">
+        {SECTION_TABS.map((tab) => {
+          const isActive = activeSection === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => setActiveSection(tab.key)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 font-arabic text-xs font-bold transition cursor-pointer ${
+                isActive
+                  ? 'bg-[#00AEEF] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`rounded-full px-2 py-0.5 font-latin text-[10px] ${
+                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {countsBySection[tab.key]}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
       <div className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center justify-between">
         <div>
           <p className="font-arabic text-sm font-bold text-slate-800">تفعيل الشريط الترويجي</p>
           <p className="font-arabic text-xs text-slate-500">
-            يظهر الشريط أسفل أنواع المنتجات في صفحة الأكواب ويتناوب تلقائياً عند وجود أكثر من رسالة.
+            كل قسم يعرض رسائله الخاصة فقط ولا تظهر في الأقسام الأخرى.
           </p>
         </div>
         <input
@@ -113,15 +181,19 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
       </div>
 
       <div className="space-y-3">
-        {messages.length === 0 ? (
+        {sectionMessages.length === 0 ? (
           <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center">
-            <p className="font-arabic text-sm text-slate-500">لا توجد رسائل ترويجية حالياً</p>
+            <p className="font-arabic text-sm text-slate-500">
+              لا توجد رسائل ترويجية لقسم {activeSectionLabel} حالياً
+            </p>
           </div>
         ) : (
-          messages.map((msg, idx) => (
+          sectionMessages.map((msg, idx) => (
             <div key={msg.id} className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
               <div className="flex items-center justify-between">
-                <span className="font-arabic text-xs font-bold text-[#1B5870]">رسالة #{idx + 1}</span>
+                <span className="font-arabic text-xs font-bold text-[#1B5870]">
+                  رسالة #{idx + 1} ({activeSectionLabel})
+                </span>
                 <div className="flex items-center gap-3">
                   <label className="flex items-center gap-1.5 font-arabic text-xs text-slate-700 cursor-pointer">
                     <input
@@ -166,7 +238,7 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
                   dir="ltr"
                   value={msg.link}
                   onChange={(e) => updateMsg(msg.id, { link: e.target.value })}
-                  placeholder="/mugs أو /custom-order"
+                  placeholder={`${defaultLinkForSection} أو /custom-order`}
                   className="rounded-xl border border-slate-200 px-3 py-2 font-latin text-xs"
                 />
                 <input

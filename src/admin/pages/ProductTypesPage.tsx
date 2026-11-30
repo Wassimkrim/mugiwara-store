@@ -12,14 +12,12 @@ interface ProductTypesPageProps {
   onRefresh: () => Promise<void>;
 }
 
-type TypeSection = Extract<ProductSection, 'mugs' | 'poster'>;
-
 export default function ProductTypesPage({
   productTypes,
   onRefresh,
 }: ProductTypesPageProps) {
   const { showToast } = useAdminToast();
-  const [activeSection, setActiveSection] = useState<TypeSection>('mugs');
+  const [activeSection, setActiveSection] = useState<ProductSection>('mugs');
   const [form, setForm] = useState<Partial<ProductType>>({
     name: '',
     name_ar: '',
@@ -39,15 +37,17 @@ export default function ProductTypesPage({
     [productTypes, activeSection]
   );
 
-  const resetForm = (sec: TypeSection = activeSection) => {
+  const resetForm = (sec: ProductSection = activeSection) => {
     setForm({ name: '', name_ar: '', image_url: '', section: sec, active: true });
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name?.trim()) return;
-    const targetSection: TypeSection =
-      form.section === 'poster' || form.section === 'mugs' ? form.section : activeSection;
+    const targetSection: ProductSection =
+      form.section === 'poster' || form.section === 'puzzle' || form.section === 'mugs'
+        ? form.section
+        : activeSection;
     setSaving(true);
     try {
       await upsertProductType({
@@ -76,8 +76,13 @@ export default function ProductTypesPage({
     }
   };
 
-  const currentSectionForNote: TypeSection =
-    form.section === 'poster' ? 'poster' : form.section === 'mugs' ? 'mugs' : activeSection;
+  const currentSectionForNote: ProductSection =
+    form.section === 'poster' || form.section === 'puzzle' || form.section === 'mugs'
+      ? form.section
+      : activeSection;
+
+  const sectionLabel = (sec: ProductSection) =>
+    sec === 'poster' ? 'إطار' : sec === 'puzzle' ? 'إطارات سداسية' : 'أكواب';
 
   return (
     <div dir="rtl" className="space-y-5">
@@ -86,35 +91,28 @@ export default function ProductTypesPage({
           أنواع المنتجات ({productTypes.length})
         </h2>
 
-        <div className="flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              setActiveSection('mugs');
-              if (!form.id) setForm((prev) => ({ ...prev, section: 'mugs' }));
-            }}
-            className={`rounded-lg px-3 py-1.5 font-arabic text-xs cursor-pointer transition ${
-              activeSection === 'mugs'
-                ? 'bg-[#00AEEF] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            أكواب ({productTypes.filter((t) => t.section === 'mugs').length})
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setActiveSection('poster');
-              if (!form.id) setForm((prev) => ({ ...prev, section: 'poster' }));
-            }}
-            className={`rounded-lg px-3 py-1.5 font-arabic text-xs cursor-pointer transition ${
-              activeSection === 'poster'
-                ? 'bg-[#00AEEF] text-white'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            إطار ({productTypes.filter((t) => t.section === 'poster').length})
-          </button>
+        <div className="flex flex-wrap items-center gap-1.5 rounded-xl bg-white border border-slate-200 p-1">
+          {([
+            { id: 'mugs' as const, label: 'أكواب' },
+            { id: 'poster' as const, label: 'إطار' },
+            { id: 'puzzle' as const, label: 'إطارات سداسية' },
+          ]).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => {
+                setActiveSection(tab.id);
+                if (!form.id) setForm((prev) => ({ ...prev, section: tab.id }));
+              }}
+              className={`rounded-lg px-3 py-1.5 font-arabic text-xs cursor-pointer transition ${
+                activeSection === tab.id
+                  ? 'bg-[#00AEEF] text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {tab.label} ({productTypes.filter((t) => t.section === tab.id).length})
+            </button>
+          ))}
         </div>
       </div>
 
@@ -122,32 +120,46 @@ export default function ProductTypesPage({
         <Info className="h-4 w-4 text-[#00AEEF] shrink-0" />
         <p className="font-arabic text-xs font-bold">
           {currentSectionForNote === 'poster'
-            ? 'هذا الصف يظهر في قسم الإطارات فقط (1 FRAME / 3 FRAME / 4 FRAME).'
-            : 'هذا الصف يظهر في قسم الأكواب فقط (MUG / MUG MAGIC / MUG MAGIC 2 PHASES).'}
+            ? 'أنواع قسم الإطارات (مثلاً: 1 FRAME / 3 FRAME / 4 FRAME) — وتُربط صور كل نوع من داخل المنتج.'
+            : currentSectionForNote === 'puzzle'
+            ? 'أنواع قسم الإطارات السداسية (مثلاً: لاصق / مغناطيسي / طقم جداري) — وتظهر في صفحة كل منتج مع صورها.'
+            : 'أنواع قسم الأكواب (MUG SIMPLE / MUG MAGIC / MUG MAGIC 2 PHASES) — وتظهر في صفحة كل كوب مع صورها.'}
         </p>
       </div>
 
       <form onSubmit={handleSave} className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <input
-            dir="ltr"
+            dir="auto"
             type="text"
-            placeholder={currentSectionForNote === 'poster' ? 'Name (EN) e.g. 1 FRAME' : 'Name (EN) e.g. MUG MAGIC'}
+            placeholder={
+              currentSectionForNote === 'poster'
+                ? 'Name e.g. 1 FRAME'
+                : currentSectionForNote === 'puzzle'
+                ? 'Name e.g. MAGNETIC HEX'
+                : 'Name e.g. MUG MAGIC'
+            }
             value={form.name || ''}
             onChange={(e) => setForm({ ...form, name: e.target.value })}
             className="rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
           />
           <input
             type="text"
-            placeholder={currentSectionForNote === 'poster' ? 'الاسم بالعربية (إطار واحد)' : 'الاسم بالعربية (كوب سحري)'}
+            placeholder={
+              currentSectionForNote === 'poster'
+                ? 'الاسم بالعربية (إطار واحد)'
+                : currentSectionForNote === 'puzzle'
+                ? 'الاسم بالعربية (سداسي مغناطيسي)'
+                : 'الاسم بالعربية (كوب سحري)'
+            }
             value={form.name_ar || ''}
             onChange={(e) => setForm({ ...form, name_ar: e.target.value })}
             className="rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
           />
           <select
-            value={form.section === 'poster' ? 'poster' : 'mugs'}
+            value={currentSectionForNote}
             onChange={(e) => {
-              const sec = e.target.value as TypeSection;
+              const sec = e.target.value as ProductSection;
               setForm({ ...form, section: sec });
               setActiveSection(sec);
             }}
@@ -155,6 +167,7 @@ export default function ProductTypesPage({
           >
             <option value="mugs">أكواب (MUGS)</option>
             <option value="poster">إطار (POSTER)</option>
+            <option value="puzzle">إطارات سداسية (PUZZLE)</option>
           </select>
         </div>
 
@@ -210,7 +223,7 @@ export default function ProductTypesPage({
               <div className="min-w-0">
                 <p className="font-latin text-xs font-bold text-[#1B5870] truncate">{pt.name}</p>
                 <p className="font-arabic text-[11px] text-slate-500">
-                  {pt.name_ar} · {pt.section === 'poster' ? 'إطار' : 'أكواب'}
+                  {pt.name_ar} · {sectionLabel(pt.section)}
                 </p>
               </div>
             </div>
@@ -219,7 +232,7 @@ export default function ProductTypesPage({
                 type="button"
                 onClick={() => {
                   setForm(pt);
-                  if (pt.section === 'poster' || pt.section === 'mugs') setActiveSection(pt.section);
+                  setActiveSection(pt.section);
                 }}
                 className="p-1.5 rounded-lg bg-slate-100 text-slate-700 cursor-pointer"
               >

@@ -10,6 +10,7 @@ import {
   MOTION_SPRINGS,
   useAppReducedMotion,
 } from '../lib/motion';
+import FloatingWhatsAppButton from './FloatingWhatsAppButton';
 
 const ShellContext = createContext(false);
 
@@ -55,12 +56,19 @@ function PageShellFrame({
   const [tabHidden, setTabHidden] = useState(() =>
     typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false
   );
+  const [isDesktopFinePointer, setIsDesktopFinePointer] = useState(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return false;
+    }
+    return window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)').matches;
+  });
   const location = useLocation();
   const reduced = useAppReducedMotion();
 
   useEffect(() => {
     const onScroll = () => {
-      setScrolled(window.scrollY > 24);
+      const next = window.scrollY > 24;
+      setScrolled((prev) => (prev === next ? prev : next));
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -74,6 +82,21 @@ function PageShellFrame({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+      return;
+    }
+    const mql = window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)');
+    setIsDesktopFinePointer(mql.matches);
+    const onChange = (event: MediaQueryListEvent) => setIsDesktopFinePointer(event.matches);
+    if (typeof mql.addEventListener === 'function') {
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    }
+    mql.addListener(onChange);
+    return () => mql.removeListener(onChange);
+  }, []);
+
   const bg1 = settings.bg1_url || '/assets/aistudio/BACKGROUND_9x16_part_1_93d9a2b9.jpg';
   const bg2 = settings.bg2_url || bg1;
   const logoUrl = settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp';
@@ -85,18 +108,18 @@ function PageShellFrame({
     { label: 'CONTACT US', to: '/contact' },
   ];
 
-  const shouldDriftBg = !reduced && !tabHidden;
+  const shouldDriftBg = !reduced && !tabHidden && isDesktopFinePointer;
 
   return (
     <div
-      className="relative min-h-screen w-full overflow-x-clip"
+      className="relative min-h-[100dvh] w-full overflow-x-clip"
       style={{ backgroundColor: 'var(--color-bg-pale)' }}
     >
       {/* Wave Background Layer — Real uploaded background images fading into #C8EAF9 */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-0 z-0 overflow-hidden"
-        style={{ height: '100vh' }}
+        style={{ height: '100dvh' }}
       >
         <motion.div
           initial={false}
@@ -113,7 +136,7 @@ function PageShellFrame({
                   repeatType: 'mirror',
                   ease: MOTION_EASE.inOut,
                 }
-              : { duration: MOTION_DURATIONS.reduced }
+              : { duration: 0 }
           }
           className="relative w-full h-full scale-[1.03]"
         >
@@ -307,6 +330,9 @@ function PageShellFrame({
           </motion.div>
         ))}
       </div>
+
+      {/* Storefront Floating WhatsApp Button */}
+      <FloatingWhatsAppButton />
     </div>
   );
 }

@@ -3,38 +3,23 @@ import { fetchEnabledWilayas } from './delivery';
 import {
   DEFAULT_PUZZLE_CONFIG,
   DEFAULT_STORE_SETTINGS,
-  DEMO_CATEGORIES,
-  DEMO_HERO_SLIDES,
-  DEMO_PRODUCTS,
-  DEMO_PRODUCT_TYPES,
   DEMO_SECTIONS,
-  DEMO_SUB_FILTERS,
 } from '../data/demoData';
 import type {
-  Category,
   ColorPaletteItem,
   CouponType,
   DeliveryRate,
   DeliveryType,
-  HeroSlide,
   OrderItemPayload,
-  Product,
-  ProductType,
   PuzzleConfig,
   SectionItem,
   StoreSettings,
-  SubFilter,
 } from '../types/store';
 import { convertImageToWebP } from '../utils/imageWebp';
 
 export interface StorefrontSnapshot {
   settings: StoreSettings;
-  categories: Category[];
-  subFilters: SubFilter[];
-  productTypes: ProductType[];
   sections: SectionItem[];
-  heroSlides: HeroSlide[];
-  products: Product[];
   deliveryRates: DeliveryRate[];
   usingDemoFallback: boolean;
   sectionsError?: string | null;
@@ -188,6 +173,32 @@ function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSetti
       case 'hero_interval_seconds':
         if (typeof val === 'number' && val > 0) merged.hero_interval_seconds = val;
         break;
+      case 'hero_config':
+        if (val && typeof val === 'object') {
+          const raw = val as Record<string, Record<string, unknown>>;
+          const next: StoreSettings['hero_config'] = { ...merged.hero_config };
+          (['mugs', 'poster', 'puzzle'] as const).forEach((sec) => {
+            const entry = raw[sec];
+            if (entry && typeof entry === 'object') {
+              next[sec] = {
+                interval:
+                  typeof entry.interval === 'number' && entry.interval > 0
+                    ? entry.interval
+                    : next[sec]?.interval ?? 5,
+                button_text:
+                  typeof entry.button_text === 'string'
+                    ? entry.button_text
+                    : next[sec]?.button_text ?? 'للطلبات الخاصة',
+                button_link:
+                  typeof entry.button_link === 'string' && entry.button_link.trim()
+                    ? entry.button_link
+                    : next[sec]?.button_link ?? '/custom-order',
+              };
+            }
+          });
+          merged.hero_config = next;
+        }
+        break;
       case 'promo_strip':
         if (val && typeof val === 'object') {
           merged.promo_strip = { ...merged.promo_strip, ...(val as StoreSettings['promo_strip']) };
@@ -285,46 +296,22 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
   if (!isSupabaseConfigured || !supabase) {
     return {
       settings: DEFAULT_STORE_SETTINGS,
-      categories: DEMO_CATEGORIES,
-      subFilters: DEMO_SUB_FILTERS,
-      productTypes: DEMO_PRODUCT_TYPES,
       sections: DEMO_SECTIONS,
-      heroSlides: DEMO_HERO_SLIDES,
-      products: DEMO_PRODUCTS,
       deliveryRates: [],
       usingDemoFallback: true,
     };
   }
 
   try {
-    const [
-      settingsRes,
-      categoriesRes,
-      subFiltersRes,
-      productTypesRes,
-      sectionsRes,
-      heroSlidesRes,
-      productsRes,
-      deliveryRes,
-    ] = await Promise.all([
+    const [settingsRes, sectionsRes, deliveryRes] = await Promise.all([
       supabase.from('settings').select('key, value'),
-      supabase.from('categories').select('*').eq('active', true).order('sort_order', { ascending: true }),
-      supabase.from('sub_filters').select('*').order('sort_order', { ascending: true }),
-      supabase.from('product_types').select('*').eq('active', true).order('sort_order', { ascending: true }),
       supabase.from('sections').select('*').eq('active', true).order('sort_order', { ascending: true }),
-      supabase.from('hero_slides').select('*').eq('active', true).order('sort_order', { ascending: true }),
-      supabase.from('products').select('*').eq('active', true).order('sort_order', { ascending: true }),
       fetchEnabledWilayas(),
     ]);
 
     const queryResults = [
       ['settings', settingsRes.error],
-      ['categories', categoriesRes.error],
-      ['sub_filters', subFiltersRes.error],
-      ['product_types', productTypesRes.error],
       ['sections', sectionsRes.error],
-      ['hero_slides', heroSlidesRes.error],
-      ['products', productsRes.error],
       ['delivery_rates', deliveryRes.error],
     ] as const;
 
@@ -338,15 +325,8 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
     }
 
     const settingsRows = settingsRes.data || [];
-    const categories = (categoriesRes.data as Category[]) || [];
-    const subFilters = (subFiltersRes.data as SubFilter[]) || [];
-    const productTypes = (productTypesRes.data as ProductType[]) || [];
     const sections = (sectionsRes.data as SectionItem[]) || [];
-    const heroSlides = (heroSlidesRes.data as HeroSlide[]) || [];
-    const products = (productsRes.data as Product[]) || [];
     const deliveryRates = deliveryRes.rates;
-
-    const hasRealCatalog = products.length > 0 || categories.length > 0;
 
     const sectionsErrStr = sectionsRes.error
       ? `${sectionsRes.error.code || 'sections_error'}: ${sectionsRes.error.message}`
@@ -354,14 +334,9 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
 
     return {
       settings: settingsRows.length > 0 ? mergeSettings(settingsRows) : DEFAULT_STORE_SETTINGS,
-      categories: hasRealCatalog ? categories : DEMO_CATEGORIES,
-      subFilters: hasRealCatalog ? subFilters : DEMO_SUB_FILTERS,
-      productTypes: productTypes.length > 0 ? productTypes : hasRealCatalog ? [] : DEMO_PRODUCT_TYPES,
       sections: sections.length > 0 ? sections : DEMO_SECTIONS,
-      heroSlides: heroSlides.length > 0 ? heroSlides : DEMO_HERO_SLIDES,
-      products: hasRealCatalog ? products : DEMO_PRODUCTS,
       deliveryRates,
-      usingDemoFallback: !hasRealCatalog,
+      usingDemoFallback: false,
       sectionsError: sectionsErrStr,
     };
   } catch (err) {
@@ -369,12 +344,7 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
     console.error('[Supabase Storefront Snapshot Error]', { code: 'snapshot_error', message: errMsg });
     return {
       settings: DEFAULT_STORE_SETTINGS,
-      categories: DEMO_CATEGORIES,
-      subFilters: DEMO_SUB_FILTERS,
-      productTypes: DEMO_PRODUCT_TYPES,
       sections: DEMO_SECTIONS,
-      heroSlides: DEMO_HERO_SLIDES,
-      products: DEMO_PRODUCTS,
       deliveryRates: [],
       usingDemoFallback: true,
       sectionsError: `snapshot_error: ${errMsg}`,
@@ -385,16 +355,7 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
 export function subscribeToStorefrontChanges(onUpdate: () => void): () => void {
   if (!isSupabaseConfigured || !supabase) return () => {};
 
-  const tables = [
-    'settings',
-    'categories',
-    'sub_filters',
-    'product_types',
-    'sections',
-    'hero_slides',
-    'products',
-    'delivery_rates',
-  ];
+  const tables = ['settings', 'sections', 'delivery_rates'];
 
   const channel = supabase.channel('public-storefront-live');
   for (const table of tables) {

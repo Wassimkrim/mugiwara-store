@@ -1,4 +1,5 @@
-export type ProductSection = 'mugs' | 'poster' | 'puzzle';
+export type SectionKey = 'mugs' | 'poster' | 'puzzle';
+export type ProductSection = SectionKey;
 export type DeliveryType = 'home' | 'desk';
 export type OrderStatus =
   | 'new'
@@ -23,7 +24,7 @@ export interface Category {
   name: string;
   name_ar: string;
   image_url: string;
-  section?: ProductSection;
+  section?: SectionKey;
   sort_order: number;
   active: boolean;
 }
@@ -66,10 +67,17 @@ export interface HeroSlide {
   id: string;
   image_url: string;
   link: string;
+  section?: SectionKey;
   sort_order: number;
   active: boolean;
   starts_at?: string | null;
   ends_at?: string | null;
+}
+
+export interface SectionHeroConfig {
+  interval: number;
+  button_text: string;
+  button_link: string;
 }
 
 export interface ProductColor {
@@ -91,6 +99,7 @@ export interface ProductVariant {
   extra: number;
   in_stock: boolean;
   image?: string | null;
+  images?: string[];
 }
 
 export interface ProductSizeOption {
@@ -98,6 +107,7 @@ export interface ProductSizeOption {
   extra: number;
   in_stock: boolean;
   image?: string | null;
+  images?: string[];
 }
 
 export interface Product {
@@ -221,6 +231,8 @@ export interface SingleFontConfig {
   weight: number;
   source: 'google' | 'file';
   url: string;
+  scale?: number;
+  letter_spacing?: number;
 }
 
 export interface StoreFontsConfig {
@@ -237,6 +249,7 @@ export interface PromoMessage {
   text: string;
   text_en?: string;
   link: string;
+  section?: SectionKey;
   starts_at?: string | null;
   ends_at?: string | null;
   active: boolean;
@@ -278,6 +291,7 @@ export interface StoreSettings {
   maintenance_mode: boolean;
   maintenance_message?: string;
   hero_interval_seconds?: number;
+  hero_config?: Partial<Record<SectionKey, Partial<SectionHeroConfig>>>;
   promo_strip: {
     text: string;
     link: string;

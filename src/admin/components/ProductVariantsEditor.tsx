@@ -10,11 +10,11 @@ export interface VariantDraft {
   enabled: boolean;
   extra: number;
   in_stock: boolean;
-  image: string;
+  images: string[];
 }
 
 interface ProductVariantsEditorProps {
-  section: Extract<ProductSection, 'mugs' | 'poster'>;
+  section: ProductSection;
   currentProductId?: string;
   sectionTypes: ProductType[];
   allProducts: Product[];
@@ -47,6 +47,20 @@ export default function ProductVariantsEditor({
   const otherSectionProducts = allProducts.filter(
     (p) => p.section === section && p.id !== currentProductId
   );
+
+  const sectionImageLabel =
+    section === 'poster'
+      ? 'صور الإطار في هذا النوع (حتى 6 صور)'
+      : section === 'puzzle'
+      ? 'صور الإطار السداسي في هذا النوع (حتى 6 صور)'
+      : 'صور الكوب في هذا النوع (حتى 6 صور)';
+
+  const sectionBulkLabel =
+    section === 'poster'
+      ? 'اختر الإطارات المستهدفة لتطبيق نفس الأنواع وفروق الأسعار:'
+      : section === 'puzzle'
+      ? 'اختر الإطارات السداسية المستهدفة لتطبيق نفس الأنواع وفروق الأسعار:'
+      : 'اختر الأكواب المستهدفة لتطبيق نفس الأنواع وفروق الأسعار:';
 
   const handleApplyConfirmed = async () => {
     if (targetIds.length === 0) {
@@ -107,13 +121,13 @@ export default function ProductVariantsEditor({
             enabled: false,
             extra: 0,
             in_stock: true,
-            image: '',
+            images: [],
           };
           const updateDraft = (patch: Partial<VariantDraft>) =>
             onChangeDrafts((prev) => ({
               ...prev,
               [pt.id]: {
-                ...(prev[pt.id] || { enabled: false, extra: 0, in_stock: true, image: '' }),
+                ...(prev[pt.id] || { enabled: false, extra: 0, in_stock: true, images: [] }),
                 ...patch,
               },
             }));
@@ -179,11 +193,13 @@ export default function ProductVariantsEditor({
               {draft.enabled && (
                 <div className="pt-2 border-t border-slate-100">
                   <ImageUploader
+                    multiple
+                    maxImages={6}
                     folder="products"
-                    label={section === 'poster' ? 'صورة الإطار في هذا النوع' : 'صورة الكوب في هذا النوع'}
+                    label={sectionImageLabel}
                     ratioHint="مربعة 1:1"
-                    value={draft.image || ''}
-                    onChange={(url) => updateDraft({ image: url })}
+                    values={draft.images || []}
+                    onChange={(images) => updateDraft({ images })}
                   />
                 </div>
               )}
@@ -195,9 +211,7 @@ export default function ProductVariantsEditor({
       {showBulkApply && (
         <div className="rounded-xl border border-slate-200 p-3 space-y-2 bg-white">
           <p className="font-arabic text-xs font-bold text-slate-700">
-            {section === 'poster'
-              ? 'اختر الإطارات المستهدفة لتطبيق نفس الأنواع وفروق الأسعار:'
-              : 'اختر الأكواب المستهدفة لتطبيق نفس الأنواع وفروق الأسعار:'}
+            {sectionBulkLabel}
           </p>
           <div className="max-h-40 overflow-y-auto space-y-1">
             {otherSectionProducts.map((p) => (

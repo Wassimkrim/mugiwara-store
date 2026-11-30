@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
 import { AnimatePresence, MotionConfig } from 'motion/react';
 import { StoreProvider, useStore } from './context/StoreContext';
@@ -9,15 +9,23 @@ import PageShell from './components/PageShell';
 import { PageTransition } from './components/motion';
 import CartDrawer from './components/CartDrawer';
 import OrderModal from './components/OrderModal';
-import HomePage from './pages/HomePage';
-import ProductDetailPage from './pages/ProductDetailPage';
-import CategoryPage from './pages/CategoryPage';
 import SectionsPage from './pages/SectionsPage';
-import Puzzle from './pages/Puzzle';
-import CustomOrderPage from './pages/CustomOrderPage';
-import About from './pages/About';
-import Contact from './pages/Contact';
-import AdminLayout from './admin/AdminLayout';
+import HomePage from './pages/HomePage';
+import CategoryPage from './pages/CategoryPage';
+
+const ProductDetailPage = lazy(() => import('./pages/ProductDetailPage'));
+const CustomOrderPage = lazy(() => import('./pages/CustomOrderPage'));
+const About = lazy(() => import('./pages/About'));
+const Contact = lazy(() => import('./pages/Contact'));
+const AdminLayout = lazy(() => import('./admin/AdminLayout'));
+
+function RouteLoadingFallback() {
+  return (
+    <div className="min-h-[50vh] flex items-center justify-center p-6">
+      <div className="h-8 w-8 rounded-full border-[3px] border-[#00AEEF]/30 border-t-[#00AEEF] animate-spin" />
+    </div>
+  );
+}
 
 function scrollToTopInstant() {
   window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
@@ -52,7 +60,7 @@ function StorefrontRoutes() {
     return (
       <div
         dir="rtl"
-        className="min-h-screen flex flex-col items-center justify-center bg-[#C8EAF9] p-6 text-center"
+        className="min-h-[100dvh] flex flex-col items-center justify-center bg-[#C8EAF9] p-6 text-center"
       >
         <img
           src={settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp'}
@@ -71,9 +79,11 @@ function StorefrontRoutes() {
 
   if (isAdminRoute) {
     return (
-      <Routes>
-        <Route path="/admin/*" element={<AdminLayout />} />
-      </Routes>
+      <Suspense fallback={<RouteLoadingFallback />}>
+        <Routes>
+          <Route path="/admin/*" element={<AdminLayout />} />
+        </Routes>
+      </Suspense>
     );
   }
 
@@ -104,21 +114,23 @@ function StorefrontRoutes() {
           onExitComplete={handleExitComplete}
         >
           <PageTransition key={routeTransitionKey} mode={pageTransitionMode}>
-            <Routes location={location}>
-              <Route path="/" element={<SectionsPage />} />
-              <Route path="/sections" element={<SectionsPage />} />
-              <Route path="/mugs" element={<HomePage />} />
-              <Route path="/section/mugs" element={<HomePage />} />
-              <Route path="/category/:slug" element={<CategoryPage />} />
-              <Route path="/section/poster" element={<CategoryPage sectionMode="poster" />} />
-              <Route path="/puzzle" element={<Puzzle />} />
-              <Route path="/section/puzzle" element={<Navigate to="/puzzle" replace />} />
-              <Route path="/product/:id" element={<ProductDetailPage />} />
-              <Route path="/custom-order" element={<CustomOrderPage />} />
-              <Route path="/about" element={<About />} />
-              <Route path="/contact" element={<Contact />} />
-              <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
+            <Suspense fallback={<RouteLoadingFallback />}>
+              <Routes location={location}>
+                <Route path="/" element={<SectionsPage />} />
+                <Route path="/sections" element={<SectionsPage />} />
+                <Route path="/mugs" element={<HomePage />} />
+                <Route path="/section/mugs" element={<HomePage />} />
+                <Route path="/category/:slug" element={<CategoryPage />} />
+                <Route path="/section/poster" element={<CategoryPage sectionMode="poster" />} />
+                <Route path="/puzzle" element={<CategoryPage sectionMode="puzzle" />} />
+                <Route path="/section/puzzle" element={<Navigate to="/puzzle" replace />} />
+                <Route path="/product/:id" element={<ProductDetailPage />} />
+                <Route path="/custom-order" element={<CustomOrderPage />} />
+                <Route path="/about" element={<About />} />
+                <Route path="/contact" element={<Contact />} />
+                <Route path="*" element={<Navigate to="/" replace />} />
+              </Routes>
+            </Suspense>
           </PageTransition>
         </AnimatePresence>
       </PageShell>
@@ -130,7 +142,7 @@ function StorefrontRoutes() {
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="user">
+    <MotionConfig reducedMotion="never">
       <StoreProvider>
         <CartProvider>
           <BrowserRouter>

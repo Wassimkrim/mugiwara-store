@@ -1,27 +1,70 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { optimizeStorageUrl } from '../lib/media';
+import { useAppReducedMotion } from '../lib/motion';
+import {
+  fetchSectionHeroSlides,
+  subscribeToSectionHeroSlides,
+} from '../services/products';
+import type { HeroSlide, SectionKey } from '../types/store';
 
-export default function HeroBanner() {
-  const { settings, heroSlides } = useStore();
-  const prefersReducedMotion = useReducedMotion();
+interface HeroBannerProps {
+  section: SectionKey;
+}
 
+export default function HeroBanner({ section }: HeroBannerProps) {
+  const { settings } = useStore();
+  const prefersReducedMotion = useAppReducedMotion();
+
+  const [slides, setSlides] = useState<HeroSlide[]>([]);
   const [slideIdx, setSlideIdx] = useState(0);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
-  const heroIntervalMs = Math.max(2, settings.hero_interval_seconds || 4.5) * 1000;
+  const loadSlides = useCallback(async () => {
+    try {
+      const rows = await fetchSectionHeroSlides(section);
+      setSlides(rows);
+    } catch {
+      // Keep current slides on transient error
+    }
+  }, [section]);
+
+  useEffect(() => {
+    setSlideIdx(0);
+    setSlides([]);
+    void loadSlides();
+    const unsubscribe = subscribeToSectionHeroSlides(section, () => {
+      void loadSlides();
+    });
+    return unsubscribe;
+  }, [section, loadSlides]);
+
+  const sectionCfg = settings.hero_config?.[section];
+  const rawInterval = Number(sectionCfg?.interval ?? 5);
+  const heroIntervalMs =
+    Math.max(2, Number.isFinite(rawInterval) && rawInterval > 0 ? rawInterval : 5) * 1000;
+
+  const rawButtonText =
+    sectionCfg && 'button_text' in sectionCfg
+      ? sectionCfg.button_text ?? ''
+      : 'للطلبات الخاصة';
+  const buttonText = rawButtonText.trim();
+  const buttonLink = (sectionCfg?.button_link || '/custom-order').trim() || '/custom-order';
 
   const activeHeroSlides = useMemo(() => {
     const now = Date.now();
-    return heroSlides.filter((s) => {
-      if (!s.active) return false;
-      if (s.starts_at && new Date(s.starts_at).getTime() > now) return false;
-      if (s.ends_at && new Date(s.ends_at).getTime() < now) return false;
-      return true;
-    });
-  }, [heroSlides]);
+    return slides
+      .filter((s) => {
+        if (!s.active) return false;
+        if ((s.section || 'mugs') !== section) return false;
+        if (s.starts_at && new Date(s.starts_at).getTime() > now) return false;
+        if (s.ends_at && new Date(s.ends_at).getTime() < now) return false;
+        return true;
+      })
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  }, [slides, section]);
 
   useEffect(() => {
     if (activeHeroSlides.length <= 1) return;
@@ -36,6 +79,11 @@ export default function HeroBanner() {
       setSlideIdx(0);
     }
   }, [activeHeroSlides.length, slideIdx]);
+
+  // "/mugs" keeps the white band fallback when no active slides; "/section/poster" & "/puzzle" hide completely
+  if (section !== 'mugs' && activeHeroSlides.length === 0) {
+    return null;
+  }
 
   const handleHeroTouchStart = (e: React.TouchEvent) => {
     setTouchStartX(e.touches[0].clientX);
@@ -84,7 +132,7 @@ export default function HeroBanner() {
                 </Link>
               ) : (
                 <Link
-                  to={slide.link || '/category/anime'}
+                  to={slide.link || '/'}
                   aria-label="Browse featured collection"
                   className="block h-full w-full bg-white"
                 />
@@ -114,14 +162,16 @@ export default function HeroBanner() {
             ))}
         </div>
 
-        {/* Green "للطلبات الخاصة" Button at bottom-right */}
-        <Link
-          to={settings.green_button?.link || '/custom-order'}
-          className="pointer-events-auto min-h-[44px] flex items-center justify-center rounded-full px-5 sm:px-7 py-2 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-95 transition-all"
-          style={{ backgroundColor: 'var(--color-green-accent)' }}
-        >
-          {settings.green_button?.text || 'للطلبات الخاصة'}
-        </Link>
+        {/* Green Button at bottom-right (hidden if button text is empty) */}
+        {buttonText && (
+          <Link
+            to={buttonLink}
+            className="pointer-events-auto min-h-[44px] flex items-center justify-center rounded-full px-5 sm:px-7 py-2 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-95 transition-all"
+            style={{ backgroundColor: 'var(--color-green-accent)' }}
+          >
+            {buttonText}
+          </Link>
+        )}
       </div>
     </section>
   );

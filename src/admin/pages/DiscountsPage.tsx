@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Percent, Save, Truck, XCircle } from 'lucide-react';
 import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
@@ -17,6 +17,12 @@ interface DiscountsPageProps {
   onRefresh: () => Promise<void>;
 }
 
+const SECTION_TABS: Array<{ key: ProductSection; label: string }> = [
+  { key: 'mugs', label: 'أكواب' },
+  { key: 'poster', label: 'إطار' },
+  { key: 'puzzle', label: 'إطارات سداسية' },
+];
+
 export default function DiscountsPage({
   products,
   categories,
@@ -24,9 +30,9 @@ export default function DiscountsPage({
   onRefresh,
 }: DiscountsPageProps) {
   const { showToast } = useAdminToast();
-  const [targetMode, setTargetMode] = useState<'all' | 'section' | 'category' | 'selected'>('section');
-  const [section, setSection] = useState<ProductSection>('mugs');
-  const [categoryId, setCategoryId] = useState(categories[0]?.id || '');
+  const [activeSection, setActiveSection] = useState<ProductSection>('mugs');
+  const [targetMode, setTargetMode] = useState<'section' | 'category' | 'selected'>('section');
+  const [categoryId, setCategoryId] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [percent, setPercent] = useState(15);
   const [busy, setBusy] = useState(false);
@@ -34,16 +40,42 @@ export default function DiscountsPage({
   const [freeAmount, setFreeAmount] = useState(settings.free_delivery_threshold?.amount || 0);
   const currency = settings.currency_label || 'DA';
 
+  const sectionProducts = useMemo(
+    () => products.filter((p) => p.section === activeSection),
+    [products, activeSection]
+  );
+
+  const sectionCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => (c.section || 'mugs') === activeSection)
+        .slice()
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
+    [categories, activeSection]
+  );
+
+  useEffect(() => {
+    if (!sectionCategories.some((c) => c.id === categoryId)) {
+      setCategoryId(sectionCategories[0]?.id || '');
+    }
+  }, [sectionCategories, categoryId]);
+
+  const handleSelectSection = (sec: ProductSection) => {
+    setActiveSection(sec);
+    setSelectedIds([]);
+  };
+
   const targetProducts = useMemo(() => {
-    if (targetMode === 'all') return products;
-    if (targetMode === 'section') return products.filter((p) => p.section === section);
-    if (targetMode === 'category') return products.filter((p) => p.category_id === categoryId);
-    return products.filter((p) => selectedIds.includes(p.id));
-  }, [products, targetMode, section, categoryId, selectedIds]);
+    if (targetMode === 'section') return sectionProducts;
+    if (targetMode === 'category') {
+      return categoryId ? sectionProducts.filter((p) => p.category_id === categoryId) : [];
+    }
+    return sectionProducts.filter((p) => selectedIds.includes(p.id));
+  }, [sectionProducts, targetMode, categoryId, selectedIds]);
 
   const discountedProducts = useMemo(
-    () => products.filter((p) => p.old_price && p.old_price > p.price),
-    [products]
+    () => sectionProducts.filter((p) => p.old_price && p.old_price > p.price),
+    [sectionProducts]
   );
 
   const handleApplyBulk = async () => {
@@ -55,8 +87,8 @@ export default function DiscountsPage({
     try {
       const count = await applyBulkDiscountRpc({
         percent,
-        section: targetMode === 'section' ? section : null,
-        categoryId: targetMode === 'category' ? categoryId : null,
+        section: targetMode === 'section' ? activeSection : null,
+        categoryId: targetMode === 'category' ? categoryId || null : null,
         ids: targetMode === 'selected' ? selectedIds : null,
       });
       await onRefresh();
@@ -72,8 +104,8 @@ export default function DiscountsPage({
     setBusy(true);
     try {
       const count = await clearBulkDiscountRpc({
-        section: targetMode === 'section' ? section : null,
-        categoryId: targetMode === 'category' ? categoryId : null,
+        section: targetMode === 'section' ? activeSection : null,
+        categoryId: targetMode === 'category' ? categoryId || null : null,
         ids: targetMode === 'selected' ? selectedIds : null,
       });
       await onRefresh();
@@ -88,7 +120,9 @@ export default function DiscountsPage({
   const handleSaveFreeDelivery = async () => {
     setBusy(true);
     try {
-      await saveSettingKey('free_delivery_threshold', { amount: Math.max(0, Number(freeAmount) || 0) });
+      await saveSettingKey('free_delivery_threshold', {
+        amount: Math.max(0, Number(freeAmount) || 0),
+      });
       await onRefresh();
       showToast('success', 'تم حفظ حد التوصيل المجاني');
     } catch (err) {
@@ -98,39 +132,78 @@ export default function DiscountsPage({
     }
   };
 
+  const activeSectionLabel =
+    SECTION_TABS.find((t) => t.key === activeSection)?.label || 'أكواب';
+
   return (
     <div dir="rtl" className="space-y-6">
       <h2 className="font-arabic text-xl font-bold text-[#1B5870] flex items-center gap-2">
         <Percent className="h-5 w-5 text-[#E03A3E]" />
-        <span>التخفيضات والعروض</span>
+        <span>التخفيضات والعروض — {activeSectionLabel}</span>
       </h2>
 
-      {/* 1. Bulk Discount */}
+      {/* Section Tabs */}
+      <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-white border border-slate-200 p-2">
+        {SECTION_TABS.map((tab) => {
+          const isActive = activeSection === tab.key;
+          const discCount = products.filter(
+            (p) => p.section === tab.key && p.old_price && p.old_price > p.price
+          ).length;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => handleSelectSection(tab.key)}
+              className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 font-arabic text-xs font-bold transition cursor-pointer ${
+                isActive
+                  ? 'bg-[#00AEEF] text-white shadow-xs'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              <span>{tab.label}</span>
+              <span
+                className={`rounded-full px-2 py-0.5 font-latin text-[10px] ${
+                  isActive ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {discCount}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 1. Section-scoped Bulk Discount */}
       <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-4">
-        <h3 className="font-arabic text-base font-bold text-[#1B5870]">تخفيض جماعي</h3>
+        <h3 className="font-arabic text-base font-bold text-[#1B5870]">
+          تخفيض جماعي لقسم {activeSectionLabel}
+        </h3>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
           <select
             value={targetMode}
-            onChange={(e) => setTargetMode(e.target.value as 'all' | 'section' | 'category' | 'selected')}
+            onChange={(e) => setTargetMode(e.target.value as 'section' | 'category' | 'selected')}
             className="rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
           >
-            <option value="all">كل المنتجات</option>
-            <option value="section">قسم محدد</option>
-            <option value="category">صنف محدد</option>
+            <option value="section">كل منتجات {activeSectionLabel}</option>
+            <option value="category">صنف محدد ({activeSectionLabel})</option>
             <option value="selected">منتجات محددة يدوياً</option>
           </select>
 
-          {targetMode === 'section' && (
-            <select value={section} onChange={(e) => setSection(e.target.value as ProductSection)} className="rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm">
-              <option value="mugs">أكواب (MUGS)</option>
-              <option value="poster">إطار (POSTER)</option>
-              <option value="puzzle">إطارات سداسية (PUZZLE)</option>
-            </select>
-          )}
-
           {targetMode === 'category' && (
-            <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm">
-              {categories.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.name_ar})</option>)}
+            <select
+              value={categoryId}
+              onChange={(e) => setCategoryId(e.target.value)}
+              className="rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
+            >
+              {sectionCategories.length === 0 ? (
+                <option value="">لا توجد أصناف في هذا القسم</option>
+              ) : (
+                sectionCategories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} ({c.name_ar})
+                  </option>
+                ))
+              )}
             </select>
           )}
 
@@ -149,7 +222,7 @@ export default function DiscountsPage({
 
         {targetMode === 'selected' && (
           <div className="max-h-36 overflow-y-auto rounded-xl border border-slate-200 p-2.5 grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-            {products.map((p) => (
+            {sectionProducts.map((p) => (
               <label key={p.id} className="flex items-center gap-2 text-xs cursor-pointer">
                 <input
                   type="checkbox"
@@ -160,7 +233,9 @@ export default function DiscountsPage({
                     )
                   }
                 />
-                <span dir="ltr" className="font-latin truncate">{p.name}</span>
+                <span dir="ltr" className="font-latin truncate">
+                  {p.name}
+                </span>
               </label>
             ))}
           </div>
@@ -170,7 +245,7 @@ export default function DiscountsPage({
         {targetProducts.length > 0 && (
           <div className="max-h-44 overflow-y-auto rounded-xl border border-slate-100 bg-slate-50 p-2.5">
             <p className="font-arabic text-[11px] text-slate-500 mb-1.5">
-              معاينة الأسعار ({targetProducts.length} منتج):
+              معاينة الأسعار ({targetProducts.length} منتج في {activeSectionLabel}):
             </p>
             <div className="space-y-1">
               {targetProducts.slice(0, 8).map((p) => {
@@ -178,10 +253,14 @@ export default function DiscountsPage({
                 const previewPrice = Math.max(1, Math.round(base * (1 - percent / 100)));
                 return (
                   <div key={p.id} className="flex items-center justify-between text-xs">
-                    <span dir="ltr" className="font-latin text-slate-700 truncate">{p.name}</span>
+                    <span dir="ltr" className="font-latin text-slate-700 truncate">
+                      {p.name}
+                    </span>
                     <span dir="ltr" className="font-latin tabular-nums">
                       <span className="text-slate-400 line-through ml-2">{base}</span>
-                      <span className="text-[#E03A3E] font-bold">{previewPrice} {currency}</span>
+                      <span className="text-[#E03A3E] font-bold">
+                        {previewPrice} {currency}
+                      </span>
                     </span>
                   </div>
                 );
@@ -210,25 +289,35 @@ export default function DiscountsPage({
         </div>
       </div>
 
-      {/* 2. Currently discounted */}
+      {/* 2. Currently discounted in activeSection */}
       <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
         <h3 className="font-arabic text-base font-bold text-[#1B5870]">
-          المنتجات المخفضة حالياً ({discountedProducts.length})
+          المنتجات المخفضة حالياً في {activeSectionLabel} ({discountedProducts.length})
         </h3>
         {discountedProducts.length === 0 ? (
-          <p className="font-arabic text-xs text-slate-400 py-4 text-center">لا توجد منتجات مخفضة حالياً</p>
+          <p className="font-arabic text-xs text-slate-400 py-4 text-center">
+            لا توجد منتجات مخفضة حالياً في هذا القسم
+          </p>
         ) : (
           <div className="space-y-2">
             {discountedProducts.map((p) => (
-              <div key={p.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-2.5">
+              <div
+                key={p.id}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-100 p-2.5"
+              >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="h-10 w-10 rounded-lg bg-slate-200 overflow-hidden shrink-0">
-                    {p.images?.[0] && <img src={p.images[0]} alt="" className="h-full w-full object-cover" />}
+                    {p.images?.[0] && (
+                      <img src={p.images[0]} alt="" className="h-full w-full object-cover" />
+                    )}
                   </div>
                   <div className="min-w-0">
-                    <p dir="ltr" className="font-latin text-xs text-[#00A3E0] truncate text-right">{p.name}</p>
+                    <p dir="ltr" className="font-latin text-xs text-[#00A3E0] truncate text-right">
+                      {p.name}
+                    </p>
                     <p dir="ltr" className="font-latin text-xs text-slate-700 text-right tabular-nums">
-                      {p.price} {currency} <span className="text-slate-400 line-through">{p.old_price}</span>
+                      {p.price} {currency}{' '}
+                      <span className="text-slate-400 line-through">{p.old_price}</span>
                     </p>
                   </div>
                 </div>

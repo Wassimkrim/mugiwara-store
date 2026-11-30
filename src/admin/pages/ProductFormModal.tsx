@@ -1,22 +1,16 @@
 import React, { useMemo, useState } from 'react';
-import { Copy, ExternalLink, Plus, Save, Trash2, X } from 'lucide-react';
+import { Copy, ExternalLink, Save, Trash2, X } from 'lucide-react';
 import ImageUploader from '../components/ImageUploader';
 import NumberInput from '../components/NumberInput';
 import ProductSizesEditor, { makeSizeDraft, type SizeDraft } from '../components/ProductSizesEditor';
 import ProductVariantsEditor, { type VariantDraft } from '../components/ProductVariantsEditor';
 import RichTextEditor from '../components/RichTextEditor';
 import { useAdminToast } from '../components/Toast';
-import {
-  applyColorsToProducts,
-  deleteProducts,
-  upsertProduct,
-} from '../../services/adminService';
-import { getOrderedSectionTypes } from '../../lib/variants';
+import { deleteProducts, upsertProduct } from '../../services/adminService';
+import { getOptionImages, getOrderedSectionTypes } from '../../lib/variants';
 import type {
   Category,
-  ColorPaletteItem,
   Product,
-  ProductColor,
   ProductSection,
   ProductSizeOption,
   ProductType,
@@ -31,12 +25,11 @@ interface ProductFormModalProps {
   subFilters: SubFilter[];
   productTypes: ProductType[];
   frameSizes: string[];
-  palette: ColorPaletteItem[];
   onClose: () => void;
   onSaved: () => Promise<void>;
 }
 
-type ModalTab = 'basics' | 'images' | 'pricing' | 'colors' | 'description';
+type ModalTab = 'basics' | 'images' | 'pricing' | 'description';
 
 export default function ProductFormModal({
   initial,
@@ -45,7 +38,6 @@ export default function ProductFormModal({
   subFilters,
   productTypes,
   frameSizes,
-  palette,
   onClose,
   onSaved,
 }: ProductFormModalProps) {
@@ -56,7 +48,6 @@ export default function ProductFormModal({
     in_stock: true,
     active: true,
     images: [],
-    colors: [],
     variants: [],
     sizes: [],
     ...initial,
@@ -65,7 +56,13 @@ export default function ProductFormModal({
   const activeSection: ProductSection = form.section || 'mugs';
   const orderedMugsTypes = useMemo(() => getOrderedSectionTypes(productTypes, 'mugs'), [productTypes]);
   const orderedPosterTypes = useMemo(() => getOrderedSectionTypes(productTypes, 'poster'), [productTypes]);
-  const activeSectionTypes = activeSection === 'poster' ? orderedPosterTypes : activeSection === 'mugs' ? orderedMugsTypes : [];
+  const orderedPuzzleTypes = useMemo(() => getOrderedSectionTypes(productTypes, 'puzzle'), [productTypes]);
+  const activeSectionTypes =
+    activeSection === 'poster'
+      ? orderedPosterTypes
+      : activeSection === 'puzzle'
+      ? orderedPuzzleTypes
+      : orderedMugsTypes;
 
   const [variantDrafts, setVariantDrafts] = useState<Record<string, VariantDraft>>(() => {
     const initialMap: Record<string, VariantDraft> = {};
@@ -81,14 +78,14 @@ export default function ProductFormModal({
           enabled: true,
           extra: Math.max(0, Number(existing.extra) || 0),
           in_stock: existing.in_stock !== false,
-          image: existing.image || '',
+          images: getOptionImages(existing),
         };
       } else {
         initialMap[pt.id] = {
           enabled: isNewProduct && initSection === 'mugs',
           extra: 0,
           in_stock: true,
-          image: '',
+          images: [],
         };
       }
     }
@@ -103,14 +100,33 @@ export default function ProductFormModal({
           enabled: true,
           extra: Math.max(0, Number(existing.extra) || 0),
           in_stock: existing.in_stock !== false,
-          image: existing.image || '',
+          images: getOptionImages(existing),
         };
       } else {
         initialMap[pt.id] = {
           enabled: isNewProduct && initSection === 'poster' && defaultPosterType?.id === pt.id,
           extra: 0,
           in_stock: true,
-          image: '',
+          images: [],
+        };
+      }
+    }
+
+    for (const pt of orderedPuzzleTypes) {
+      const existing = existingById.get(pt.id);
+      if (existing) {
+        initialMap[pt.id] = {
+          enabled: true,
+          extra: Math.max(0, Number(existing.extra) || 0),
+          in_stock: existing.in_stock !== false,
+          images: getOptionImages(existing),
+        };
+      } else {
+        initialMap[pt.id] = {
+          enabled: false,
+          extra: 0,
+          in_stock: true,
+          images: [],
         };
       }
     }
@@ -127,25 +143,31 @@ export default function ProductFormModal({
               name: s.name,
               extra: s.extra,
               in_stock: s.in_stock,
-              image: s.image || '',
+              images: getOptionImages(s),
             })
           )
       : []
   );
 
   const [saving, setSaving] = useState(false);
-  const [customColor, setCustomColor] = useState<ProductColor>({
-    name: '',
-    name_ar: '',
-    hex: '#000000',
-    image: '',
-    in_stock: true,
-  });
-  const [applyTargetIds, setApplyTargetIds] = useState<string[]>([]);
-  const [showBulkApply, setShowBulkApply] = useState(false);
+
+  const sectionCategories = useMemo(
+    () =>
+      categories
+        .filter((c) => (c.section || 'mugs') === activeSection)
+        .slice()
+        .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)),
+    [categories, activeSection]
+  );
 
   const handleSectionChange = (nextSection: ProductSection) => {
-    setForm((prev) => ({ ...prev, section: nextSection }));
+    setForm((prev) => ({
+      ...prev,
+      section: nextSection,
+      category_id: undefined,
+      sub_filter_id: null,
+      product_type_id: null,
+    }));
     if (!form.id && nextSection === 'poster') {
       const hasPosterSelected = orderedPosterTypes.some((pt) => variantDrafts[pt.id]?.enabled);
       if (!hasPosterSelected && orderedPosterTypes.length > 0) {
@@ -158,16 +180,21 @@ export default function ProductFormModal({
             enabled: true,
             extra: 0,
             in_stock: true,
-            image: '',
+            images: [],
           },
         }));
       }
     }
   };
 
+  const validCategorySelected = sectionCategories.some((c) => c.id === form.category_id);
+
   const availSubFilters = useMemo(
-    () => subFilters.filter((sf) => sf.category_id === form.category_id),
-    [subFilters, form.category_id]
+    () =>
+      validCategorySelected
+        ? subFilters.filter((sf) => sf.category_id === form.category_id)
+        : [],
+    [subFilters, form.category_id, validCategorySelected]
   );
 
   const discountPct = useMemo(() => {
@@ -184,35 +211,7 @@ export default function ProductFormModal({
     setForm((prev) => ({ ...prev, old_price: base, price: newPrice }));
   };
 
-  const togglePaletteColor = (pal: ColorPaletteItem) => {
-    const list = form.colors || [];
-    const exists = list.some((c) => c.name.toLowerCase() === pal.name.toLowerCase());
-    if (exists) {
-      setForm({ ...form, colors: list.filter((c) => c.name.toLowerCase() !== pal.name.toLowerCase()) });
-    } else {
-      setForm({
-        ...form,
-        colors: [...list, { name: pal.name, name_ar: pal.name_ar, hex: pal.hex, in_stock: true, image: '' }],
-      });
-    }
-  };
-
-  const addCustomColor = () => {
-    if (!customColor.name.trim() || !customColor.name_ar.trim()) {
-      showToast('error', 'يرجى إدخال اسم اللون بالعربية والإنجليزية');
-      return;
-    }
-    setForm({
-      ...form,
-      colors: [...(form.colors || []), { ...customColor, name: customColor.name.trim(), name_ar: customColor.name_ar.trim() }],
-    });
-    setCustomColor({ name: '', name_ar: '', hex: '#000000', image: '', in_stock: true });
-  };
-
   const buildCompiledVariants = (): { variants: ProductVariant[]; error?: string } => {
-    if (activeSection !== 'mugs' && activeSection !== 'poster') {
-      return { variants: [] };
-    }
     const list: ProductVariant[] = [];
     for (const pt of activeSectionTypes) {
       const draft = variantDrafts[pt.id];
@@ -221,39 +220,42 @@ export default function ProductFormModal({
       if (Number.isNaN(extraNum) || extraNum < 0) {
         return { variants: [], error: `فرق السعر للنوع ${pt.name} يجب أن يكون 0 أو أكثر` };
       }
+      const imgs = (draft.images || []).map((u) => u.trim()).filter(Boolean);
       list.push({
         type_id: pt.id,
         extra: extraNum,
         in_stock: Boolean(draft.in_stock),
-        image: draft.image?.trim() || null,
+        image: imgs[0] || null,
+        images: imgs,
       });
     }
     return { variants: list };
   };
 
   const buildCompiledSizes = (): { sizes: ProductSizeOption[]; error?: string } => {
-    if (activeSection !== 'poster') return { sizes: [] };
     const seen = new Set<string>();
     const list: ProductSizeOption[] = [];
     for (const draft of sizeDrafts) {
       const cleanName = draft.name.trim();
       if (!cleanName) {
-        return { sizes: [], error: 'يرجى إدخال اسم صالح لكل مقاس أو حذفه' };
+        return { sizes: [], error: 'يرجى إدخال اسم صالح لكل متغير أو حذفه' };
       }
       const key = cleanName.toLowerCase();
       if (seen.has(key)) {
-        return { sizes: [], error: `اسم المقاس "${cleanName}" مكرر داخل هذا المنتج` };
+        return { sizes: [], error: `اسم المتغير "${cleanName}" مكرر داخل هذا المنتج` };
       }
       seen.add(key);
       const extraNum = Number(draft.extra ?? 0);
       if (Number.isNaN(extraNum) || extraNum < 0) {
-        return { sizes: [], error: `فرق السعر للمقاس ${cleanName} يجب أن يكون 0 أو أكثر` };
+        return { sizes: [], error: `فرق السعر للمتغير ${cleanName} يجب أن يكون 0 أو أكثر` };
       }
+      const imgs = (draft.images || []).map((u) => u.trim()).filter(Boolean);
       list.push({
         name: cleanName,
         extra: extraNum,
         in_stock: Boolean(draft.in_stock),
-        image: draft.image?.trim() || null,
+        image: imgs[0] || null,
+        images: imgs,
       });
     }
     return { sizes: list };
@@ -268,7 +270,7 @@ export default function ProductFormModal({
           enabled: true,
           extra: current ? Math.max(0, Number(current.extra) || 0) : 0,
           in_stock: current ? Boolean(current.in_stock) : true,
-          image: current?.image || '',
+          images: current?.images || [],
         };
       }
       return next;
@@ -296,11 +298,31 @@ export default function ProductFormModal({
 
     setSaving(true);
     try {
+      const validCatId =
+        form.category_id && sectionCategories.some((c) => c.id === form.category_id)
+          ? form.category_id
+          : undefined;
+      const validSubFilterId =
+        validCatId &&
+        form.sub_filter_id &&
+        availSubFilters.some((sf) => sf.id === form.sub_filter_id)
+          ? form.sub_filter_id
+          : null;
+      const validProductTypeId =
+        form.product_type_id &&
+        activeSectionTypes.some((pt) => pt.id === form.product_type_id)
+          ? form.product_type_id
+          : null;
+
       const payload: Partial<Product> = {
         ...form,
-        price: activeSection === 'puzzle' ? Number(form.price ?? 0) : form.price,
+        section: activeSection,
+        category_id: validCatId,
+        sub_filter_id: validSubFilterId,
+        product_type_id: validProductTypeId,
+        price: Number(form.price ?? 0),
         variants: compiledVariants.variants,
-        sizes: activeSection === 'poster' ? compiledSizes.sizes : [],
+        sizes: compiledSizes.sizes,
       };
       if (asDuplicate) {
         delete payload.id;
@@ -332,25 +354,11 @@ export default function ProductFormModal({
     }
   };
 
-  const handleApplyColorsToOthers = async () => {
-    if (applyTargetIds.length === 0) return;
-    try {
-      await applyColorsToProducts(applyTargetIds, form.colors || []);
-      await onSaved();
-      showToast('success', `تم تطبيق الألوان على ${applyTargetIds.length} منتج`);
-      setShowBulkApply(false);
-      setApplyTargetIds([]);
-    } catch (e) {
-      showToast('error', e instanceof Error ? e.message : 'تعذر تطبيق الألوان');
-    }
-  };
-
   const TABS: Array<{ id: ModalTab; label: string }> = [
     { id: 'basics', label: '1. الأساسيات' },
     { id: 'images', label: '2. الصور' },
     { id: 'pricing', label: '3. الأسعار' },
-    { id: 'colors', label: `4. الألوان (${(form.colors || []).length})` },
-    { id: 'description', label: '5. الوصف' },
+    { id: 'description', label: '4. الوصف' },
   ];
 
   return (
@@ -424,12 +432,12 @@ export default function ProductFormModal({
                 <div>
                   <label className="block font-arabic text-xs text-slate-600 mb-1">الصنف (Category)</label>
                   <select
-                    value={form.category_id || ''}
+                    value={validCategorySelected ? form.category_id || '' : ''}
                     onChange={(e) => setForm({ ...form, category_id: e.target.value, sub_filter_id: null })}
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
                   >
                     <option value="">بدون صنف</option>
-                    {categories.map((c) => (
+                    {sectionCategories.map((c) => (
                       <option key={c.id} value={c.id}>{c.name} ({c.name_ar})</option>
                     ))}
                   </select>
@@ -439,8 +447,9 @@ export default function ProductFormModal({
                   <label className="block font-arabic text-xs text-slate-600 mb-1">التصنيف الفرعي</label>
                   <select
                     value={form.sub_filter_id || ''}
+                    disabled={!validCategorySelected}
                     onChange={(e) => setForm({ ...form, sub_filter_id: e.target.value || null })}
-                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     <option value="">بدون تصنيف فرعي</option>
                     {availSubFilters.map((sf) => (
@@ -457,16 +466,14 @@ export default function ProductFormModal({
                     className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
                   >
                     <option value="">بدون نوع</option>
-                    {productTypes
-                      .filter((pt) => activeSection === 'puzzle' || pt.section === activeSection)
-                      .map((pt) => (
-                        <option key={pt.id} value={pt.id}>{pt.name}</option>
-                      ))}
+                    {activeSectionTypes.map((pt) => (
+                      <option key={pt.id} value={pt.id}>{pt.name}</option>
+                    ))}
                   </select>
                 </div>
               </div>
 
-              {(activeSection === 'mugs' || activeSection === 'poster') && activeSectionTypes.length > 0 && (
+              {activeSectionTypes.length > 0 && (
                 <ProductVariantsEditor
                   section={activeSection}
                   currentProductId={form.id}
@@ -480,17 +487,16 @@ export default function ProductFormModal({
                 />
               )}
 
-              {activeSection === 'poster' && (
-                <ProductSizesEditor
-                  currentProductId={form.id}
-                  allProducts={allProducts}
-                  frameSizesLibrary={frameSizes}
-                  sizeDrafts={sizeDrafts}
-                  onChangeSizes={setSizeDrafts}
-                  buildSizes={buildCompiledSizes}
-                  onSaved={onSaved}
-                />
-              )}
+              <ProductSizesEditor
+                section={activeSection}
+                currentProductId={form.id}
+                allProducts={allProducts}
+                frameSizesLibrary={frameSizes}
+                sizeDrafts={sizeDrafts}
+                onChangeSizes={setSizeDrafts}
+                buildSizes={buildCompiledSizes}
+                onSaved={onSaved}
+              />
 
               <div className="flex flex-wrap gap-4 pt-2">
                 <label className="flex items-center gap-2 font-arabic text-xs text-slate-700 cursor-pointer">
@@ -516,8 +522,8 @@ export default function ProductFormModal({
               folder="products"
               label={
                 activeSection === 'puzzle'
-                  ? 'صور التصميم السداسي (الصورة المربعة 1:1 للسداسي توضع في الخانة الثانية أو الأولى)'
-                  : 'صور المنتج (حتى 6 صور — اسحب للترتيب)'
+                  ? 'صور التصميم السداسي الأساسية (الصورة المربعة 1:1 للسداسي توضع في الخانة الأولى أو الثانية)'
+                  : 'صور المنتج الأساسية (حتى 6 صور — اسحب للترتيب)'
               }
               ratioHint={
                 activeSection === 'puzzle'
@@ -530,171 +536,57 @@ export default function ProductFormModal({
           )}
 
           {tab === 'pricing' && (
-            activeSection === 'puzzle' ? (
-              <div className="rounded-2xl border border-[#8ED8F8] bg-[#F7FBFE] p-4 text-center space-y-1">
-                <p className="font-arabic text-sm font-bold text-[#1B5870]">
-                  أسعار الإطارات السداسية تُدار من صفحة «إطارات سداسية»
-                </p>
-                <p className="font-arabic text-xs text-slate-600">
-                  تصاميم الإطارات السداسية لا تحتاج إلى سعر فردي هنا — يتم احتساب السعر تلقائياً حسب السعر الموحد وعدد السداسيات.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block font-arabic text-xs text-slate-600 mb-1">السعر الحالي (DA)</label>
-                    <NumberInput
-                      min={0}
-                      placeholder="0"
-                      value={form.price ?? null}
-                      onValueChange={(v) => setForm((prev) => ({ ...prev, price: v ?? 0 }))}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-arabic text-xs text-slate-600 mb-1">السعر القديم (قبل التخفيض)</label>
-                    <NumberInput
-                      allowNull
-                      min={0}
-                      placeholder="اختياري"
-                      value={form.old_price ?? null}
-                      onValueChange={(v) => setForm((prev) => ({ ...prev, old_price: v }))}
-                      className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
-                    />
-                  </div>
-                  <div>
-                    <label className="block font-arabic text-xs text-slate-600 mb-1">تطبيق نسبة تخفيض (%)</label>
-                    <div className="flex gap-1.5">
-                      {[10, 20, 30].map((pct) => (
-                        <button
-                          key={pct}
-                          type="button"
-                          onClick={() => applyDiscountPct(pct)}
-                          className="flex-1 rounded-xl border border-slate-200 bg-slate-50 py-2 font-latin text-xs text-[#E03A3E] hover:bg-red-50 cursor-pointer"
-                        >
-                          -{pct}%
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {discountPct > 0 && (
-                  <div className="rounded-xl bg-[#F7FBFE] border border-[#8ED8F8] p-3 flex items-center justify-between">
-                    <span className="font-arabic text-xs text-[#1B5870]">معاينة الشارة على البطاقة:</span>
-                    <span className="rounded-lg bg-[#E03A3E] px-3 py-1 font-latin text-xs text-white">
-                      {discountPct}% OFF
-                    </span>
-                  </div>
-                )}
-              </div>
-            )
-          )}
-
-          {tab === 'colors' && (
             <div className="space-y-4">
-              <div>
-                <p className="font-arabic text-xs font-bold text-[#1B5870] mb-2">اختيار سريع من باليت الألوان:</p>
-                <div className="flex flex-wrap gap-2">
-                  {palette.map((pal) => {
-                    const selected = (form.colors || []).some((c) => c.name.toLowerCase() === pal.name.toLowerCase());
-                    return (
+              {activeSection === 'puzzle' && (
+                <div className="rounded-xl border border-[#8ED8F8] bg-[#F7FBFE] px-3.5 py-2.5 text-xs font-arabic text-[#1B5870]">
+                  يُستخدم هذا السعر في صفحة المنتج الفردي مع فروق أسعار الأنواع والمتغيرات، بينما يظل تسعير لوحة التركيب الحر يُدار من صفحة «إطارات سداسية».
+                </div>
+              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div>
+                  <label className="block font-arabic text-xs text-slate-600 mb-1">السعر الحالي (DA)</label>
+                  <NumberInput
+                    min={0}
+                    placeholder="0"
+                    value={form.price ?? null}
+                    onValueChange={(v) => setForm((prev) => ({ ...prev, price: v ?? 0 }))}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-arabic text-xs text-slate-600 mb-1">السعر القديم (قبل التخفيض)</label>
+                  <NumberInput
+                    allowNull
+                    min={0}
+                    placeholder="اختياري"
+                    value={form.old_price ?? null}
+                    onValueChange={(v) => setForm((prev) => ({ ...prev, old_price: v }))}
+                    className="w-full rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block font-arabic text-xs text-slate-600 mb-1">تطبيق نسبة تخفيض (%)</label>
+                  <div className="flex gap-1.5">
+                    {[10, 20, 30].map((pct) => (
                       <button
-                        key={pal.name}
+                        key={pct}
                         type="button"
-                        onClick={() => togglePaletteColor(pal)}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs cursor-pointer ${
-                          selected ? 'border-[#00AEEF] bg-[#EBF7FD] text-[#1B5870]' : 'border-slate-200 bg-white text-slate-700'
-                        }`}
+                        onClick={() => applyDiscountPct(pct)}
+                        className="flex-1 rounded-xl border border-slate-200 bg-slate-50 py-2 font-latin text-xs text-[#E03A3E] hover:bg-red-50 cursor-pointer"
                       >
-                        <span className="h-3.5 w-3.5 rounded-full border border-slate-300" style={{ backgroundColor: pal.hex }} />
-                        <span className="font-arabic">{pal.name_ar}</span>
+                        -{pct}%
                       </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 space-y-2">
-                <p className="font-arabic text-xs text-slate-700 font-bold">إضافة لون مخصص:</p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  <input type="text" value={customColor.name_ar} onChange={(e) => setCustomColor({ ...customColor, name_ar: e.target.value })} placeholder="الاسم بالعربية (أحمر)" className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-arabic text-xs" />
-                  <input type="text" dir="ltr" value={customColor.name} onChange={(e) => setCustomColor({ ...customColor, name: e.target.value })} placeholder="English (Red)" className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-latin text-xs" />
-                  <div className="flex items-center gap-1.5">
-                    <input type="color" value={customColor.hex} onChange={(e) => setCustomColor({ ...customColor, hex: e.target.value })} className="h-8 w-10 rounded border border-slate-200 cursor-pointer" />
-                    <span dir="ltr" className="font-latin text-xs text-slate-500">{customColor.hex}</span>
+                    ))}
                   </div>
-                  <button type="button" onClick={addCustomColor} className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#00AEEF] px-3 py-1.5 font-arabic text-xs text-white cursor-pointer">
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>إضافة لون</span>
-                  </button>
                 </div>
               </div>
 
-              {(form.colors || []).length > 0 && (
-                <div className="space-y-2">
-                  {(form.colors || []).map((col, idx) => (
-                    <div key={`${col.name}-${idx}`} className="rounded-xl border border-slate-200 p-3 space-y-2">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          <span className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: col.hex }} />
-                          <span className="font-arabic text-xs font-bold text-slate-800">{col.name_ar}</span>
-                          <span dir="ltr" className="font-latin text-xs text-slate-400">({col.name})</span>
-                        </div>
-                        <div className="flex items-center gap-3">
-                          <label className="flex items-center gap-1.5 font-arabic text-xs text-slate-700 cursor-pointer">
-                            <input
-                              type="checkbox"
-                              checked={col.in_stock}
-                              onChange={(e) => {
-                                const next = [...(form.colors || [])];
-                                next[idx] = { ...col, in_stock: e.target.checked };
-                                setForm({ ...form, colors: next });
-                              }}
-                              className="h-4 w-4 accent-[#2DBE3C]"
-                            />
-                            متوفر
-                          </label>
-                          <button type="button" onClick={() => setForm({ ...form, colors: (form.colors || []).filter((_, i) => i !== idx) })} className="p-1 text-red-500 hover:bg-red-50 rounded cursor-pointer">
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                      </div>
-                      <ImageUploader
-                        folder="products"
-                        label="صورة خاصة بهذا اللون (اختياري)"
-                        ratioHint="الموصى به: 1000 × 1000 بكسل (1:1)"
-                        value={col.image || ''}
-                        onChange={(url) => {
-                          const next = [...(form.colors || [])];
-                          next[idx] = { ...col, image: url };
-                          setForm({ ...form, colors: next });
-                        }}
-                      />
-                    </div>
-                  ))}
-
-                  <button type="button" onClick={() => setShowBulkApply((v) => !v)} className="rounded-xl border border-[#8ED8F8] bg-[#EBF7FD] px-3 py-2 font-arabic text-xs text-[#1B5870] cursor-pointer">
-                    تطبيق هذه الألوان على منتجات أخرى...
-                  </button>
-
-                  {showBulkApply && (
-                    <div className="rounded-xl border border-slate-200 p-3 space-y-2 bg-slate-50">
-                      <p className="font-arabic text-xs text-slate-600">اختر المنتجات المستهدفة:</p>
-                      <div className="max-h-40 overflow-y-auto space-y-1">
-                        {allProducts.filter((p) => p.id !== form.id).map((p) => (
-                          <label key={p.id} className="flex items-center gap-2 text-xs cursor-pointer">
-                            <input type="checkbox" checked={applyTargetIds.includes(p.id)} onChange={(e) => setApplyTargetIds((prev) => (e.target.checked ? [...prev, p.id] : prev.filter((x) => x !== p.id)))} />
-                            <span dir="ltr" className="font-latin text-slate-800">{p.name}</span>
-                          </label>
-                        ))}
-                      </div>
-                      <button type="button" disabled={applyTargetIds.length === 0} onClick={handleApplyColorsToOthers} className="rounded-lg bg-[#00AEEF] px-3 py-1.5 font-arabic text-xs text-white disabled:opacity-50 cursor-pointer">
-                        تطبيق ({applyTargetIds.length})
-                      </button>
-                    </div>
-                  )}
+              {discountPct > 0 && (
+                <div className="rounded-xl bg-[#F7FBFE] border border-[#8ED8F8] p-3 flex items-center justify-between">
+                  <span className="font-arabic text-xs text-[#1B5870]">معاينة الشارة على البطاقة:</span>
+                  <span className="rounded-lg bg-[#E03A3E] px-3 py-1 font-latin text-xs text-white">
+                    {discountPct}% OFF
+                  </span>
                 </div>
               )}
             </div>

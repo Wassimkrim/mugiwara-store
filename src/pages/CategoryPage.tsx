@@ -1,31 +1,55 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useNavigationType, useParams } from 'react-router-dom';
-import { ChevronRight } from 'lucide-react';
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'motion/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
+import { AlertCircle, ChevronRight } from 'lucide-react';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import PageShell from '../components/PageShell';
 import ProductCard from '../components/ProductCard';
 import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
 import LoadMorePill from '../components/LoadMorePill';
+import ProductGridSkeleton from '../components/ProductSkeleton';
 import HeroBanner from '../components/HeroBanner';
+import PromoStrip from '../components/PromoStrip';
 import ProductTypesRow from '../components/ProductTypesRow';
+import CropModal from '../components/puzzle/CropModal';
+import CustomHexAddCard from '../components/puzzle/CustomHexAddCard';
+import CustomHexWhatsAppModal, {
+  type CroppedHexItem,
+} from '../components/puzzle/CustomHexWhatsAppModal';
 import { useStore } from '../context/StoreContext';
-import { getTrendingProducts } from '../services/products';
+import { resolveCustomDesignShareUrl } from '../services/storeService';
+import {
+  fetchCategorySubFilters,
+  fetchSectionCategories,
+  fetchSectionProducts,
+  fetchSectionProductTypes,
+  getTrendingProducts,
+  guardSectionProducts,
+  resolveCategoryBySlug,
+  subscribeToSectionChanges,
+} from '../services/products';
 import { useCategorySeo } from '../lib/seo';
-import { MOTION_SPRINGS, useSkipCategorySlide } from '../lib/motion';
+import { MOTION_SPRINGS, useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
 import { getOrderedSectionTypes, productMatchesTypeFilter } from '../lib/variants';
-import type { Product, ProductSection } from '../types/store';
+import type {
+  Category,
+  Product,
+  ProductType,
+  SectionKey,
+  SubFilter,
+} from '../types/store';
 
 interface CategoryPageProps {
-  sectionMode?: ProductSection;
+  sectionMode?: SectionKey;
 }
 
 export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   const { slug } = useParams<{ slug: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const navType = useNavigationType();
-  const { categories, subFilters, products, productTypes, settings } = useStore();
-  const prefersReducedMotion = useReducedMotion();
+  const { settings } = useStore();
+  const prefersReducedMotion = useAppReducedMotion();
   const skipSlide = useSkipCategorySlide();
 
   const subFilterScrollRef = useRef<HTMLDivElement | null>(null);
@@ -37,56 +61,162 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   const committedRef = useRef(false);
   const safetyTimerRef = useRef<number | null>(null);
 
-  const activeCategory = useMemo(() => {
-    if (slug) {
-      return categories.find((c) => c.slug === slug) || categories[0];
-    }
-    return categories[0];
-  }, [categories, slug]);
+  const [activeCategory, setActiveCategory] = useState<Category | null>(null);
+  const [sectionCategories, setSectionCategories] = useState<Category[]>([]);
+  const [categorySubFilters, setCategorySubFilters] = useState<SubFilter[]>([]);
+  const [sectionProductTypes, setSectionProductTypes] = useState<ProductType[]>([]);
+  const [rawProducts, setRawProducts] = useState<Product[]>([]);
+  const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
+  const [pageLoading, setPageLoading] = useState(true);
 
   const [selectedSubFilterId, setSelectedSubFilterId] = useState<string | null>(null);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(12);
   const [trendingVisible, setTrendingVisible] = useState(10);
-  const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
+
+  const [cropQueue, setCropQueue] = useState<File[]>([]);
+  const [customHexItems, setCustomHexItems] = useState<CroppedHexItem[]>([]);
+  const [customHexModalOpen, setCustomHexModalOpen] = useState(false);
+  const [customHexError, setCustomHexError] = useState<string | null>(null);
+  const hexErrTimerRef = useRef<number | null>(null);
+
+  const showHexError = useCallback((msg: string) => {
+    setCustomHexError(msg);
+    if (hexErrTimerRef.current !== null) {
+      window.clearTimeout(hexErrTimerRef.current);
+    }
+    hexErrTimerRef.current = window.setTimeout(() => {
+      setCustomHexError(null);
+    }, 3500);
+  }, []);
+
+  const handleCropComplete = useCallback(
+    async ({ custom_path, previewUrl }: { custom_path: string; previewUrl: string }) => {
+      const shareUrl = await resolveCustomDesignShareUrl(custom_path).catch(() => custom_path);
+      setCustomHexItems((prev) => [
+        ...prev,
+        {
+          id: `hex-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          custom_path,
+          previewUrl,
+          shareUrl,
+        },
+      ]);
+      setCustomHexModalOpen(true);
+    },
+    []
+  );
+
+  const loadPageData = useCallback(async () => {
+    try {
+      if (sectionMode) {
+        const [cats, types, prods, trending] = await Promise.all([
+          fetchSectionCategories(sectionMode),
+          fetchSectionProductTypes(sectionMode),
+          fetchSectionProducts({ section: sectionMode }),
+          getTrendingProducts({ section: sectionMode, limit: 9 }),
+        ]);
+        setActiveCategory(null);
+        setSectionCategories(cats.filter((c) => c.section === sectionMode && c.active !== false));
+        setCategorySubFilters([]);
+        setSectionProductTypes(types);
+        setRawProducts(guardSectionProducts(prods, sectionMode));
+        setTrendingProducts(guardSectionProducts(trending, sectionMode));
+        return;
+      }
+
+      if (!slug) {
+        setActiveCategory(null);
+        setSectionCategories([]);
+        setCategorySubFilters([]);
+        setSectionProductTypes([]);
+        setRawProducts([]);
+        setTrendingProducts([]);
+        return;
+      }
+
+      const resolved = await resolveCategoryBySlug(slug);
+      if (!resolved || resolved.active === false || !resolved.section) {
+        setActiveCategory(null);
+        setSectionCategories([]);
+        setCategorySubFilters([]);
+        setSectionProductTypes([]);
+        setRawProducts([]);
+        setTrendingProducts([]);
+        return;
+      }
+
+      const catSection: SectionKey = resolved.section;
+      const [cats, subFilters, types, prods, trending] = await Promise.all([
+        fetchSectionCategories(catSection),
+        fetchCategorySubFilters(resolved.id),
+        fetchSectionProductTypes(catSection),
+        fetchSectionProducts({ section: catSection, categoryId: resolved.id }),
+        getTrendingProducts({ section: catSection, categoryId: resolved.id, limit: 9 }),
+      ]);
+
+      setActiveCategory(resolved);
+      setSectionCategories(cats.filter((c) => c.section === catSection && c.active !== false));
+      setCategorySubFilters(subFilters.filter((sf) => sf.category_id === resolved.id));
+      setSectionProductTypes(types);
+      setRawProducts(guardSectionProducts(prods, catSection, resolved.id));
+      setTrendingProducts(guardSectionProducts(trending, catSection, resolved.id));
+    } catch {
+      // Keep existing state on transient errors
+    } finally {
+      setPageLoading(false);
+    }
+  }, [sectionMode, slug]);
 
   useEffect(() => {
-    let active = true;
-    const categoryId = !sectionMode ? activeCategory?.id : undefined;
-    if (!sectionMode && !categoryId) {
-      setTrendingProducts([]);
-      return;
-    }
-
-    const loadTrending = async () => {
-      try {
-        const list = await getTrendingProducts({
-          section: sectionMode,
-          categoryId,
-          limit: 9,
-        });
-        if (active) {
-          setTrendingProducts(list);
-        }
-      } catch {
-        if (active) setTrendingProducts([]);
-      }
-    };
-
-    loadTrending();
-    const intervalId = window.setInterval(loadTrending, 300_000);
+    setPageLoading(true);
+    void loadPageData();
+    const intervalId = window.setInterval(() => {
+      void loadPageData();
+    }, 300_000);
     return () => {
-      active = false;
       window.clearInterval(intervalId);
     };
-  }, [sectionMode, activeCategory?.id]);
+  }, [loadPageData]);
+
+  const targetSection: SectionKey | null = sectionMode || activeCategory?.section || null;
+  const activeCategoryId = !sectionMode ? activeCategory?.id : undefined;
+
+  useEffect(() => {
+    if (!targetSection) return;
+    return subscribeToSectionChanges({
+      section: targetSection,
+      categoryId: activeCategoryId,
+      onUpdate: () => {
+        void loadPageData();
+      },
+    });
+  }, [targetSection, activeCategoryId, loadPageData]);
+
+  // Accept ?sub= only if that sub_filter belongs to this category row
+  const urlSubParam = searchParams.get('sub');
+  useEffect(() => {
+    if (sectionMode || !activeCategory) {
+      setSelectedSubFilterId(null);
+      return;
+    }
+    if (urlSubParam && categorySubFilters.some((sf) => sf.id === urlSubParam)) {
+      setSelectedSubFilterId(urlSubParam);
+    } else if (!urlSubParam) {
+      setSelectedSubFilterId(null);
+    } else {
+      // Invalid ?sub= from another category/section -> ignore
+      setSelectedSubFilterId(null);
+    }
+  }, [sectionMode, activeCategory, categorySubFilters, urlSubParam]);
 
   const visibleCategories = useMemo(() => {
-    const targetSection = sectionMode || activeCategory?.section || 'mugs';
-    const filtered = categories.filter((c) => !c.section || c.section === targetSection);
-    const list = filtered.length > 0 ? filtered : categories;
+    if (!targetSection) return [];
+    const list = sectionCategories.filter(
+      (c) => c.section === targetSection && c.active !== false
+    );
     return [...list].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  }, [categories, sectionMode, activeCategory?.section]);
+  }, [sectionCategories, targetSection]);
 
   const visualSelectedCat = useMemo(() => {
     if (pendingSlug) {
@@ -154,28 +284,33 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     };
   }, [visibleCategories.length, activeCategory?.id, sectionMode]);
 
-  const categorySubFilters = useMemo(() => {
-    if (!activeCategory) return [];
-    return subFilters.filter((sf) => sf.category_id === activeCategory.id);
-  }, [subFilters, activeCategory]);
-
   const sectionTypes = useMemo(() => {
     if (sectionMode !== 'mugs' && sectionMode !== 'poster') return [];
-    return getOrderedSectionTypes(productTypes, sectionMode);
-  }, [productTypes, sectionMode]);
+    return getOrderedSectionTypes(sectionProductTypes, sectionMode);
+  }, [sectionProductTypes, sectionMode]);
 
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
-      if (sectionMode && p.section !== sectionMode) return false;
-      if (!sectionMode && activeCategory) {
-        if (p.category_id !== activeCategory.id) return false;
-        if (activeCategory.section && p.section !== activeCategory.section) return false;
-      }
+    if (!targetSection) return [];
+    const guarded = guardSectionProducts(
+      rawProducts,
+      targetSection,
+      !sectionMode ? activeCategory?.id : undefined
+    );
+    return guarded.filter((p) => {
       if (selectedSubFilterId && p.sub_filter_id !== selectedSubFilterId) return false;
       if (selectedTypeId && !productMatchesTypeFilter(p, selectedTypeId)) return false;
       return true;
     });
-  }, [products, sectionMode, activeCategory, selectedSubFilterId, selectedTypeId]);
+  }, [rawProducts, targetSection, sectionMode, activeCategory?.id, selectedSubFilterId, selectedTypeId]);
+
+  const guardedTrendingProducts = useMemo(() => {
+    if (!targetSection) return [];
+    return guardSectionProducts(
+      trendingProducts,
+      targetSection,
+      !sectionMode ? activeCategory?.id : undefined
+    );
+  }, [trendingProducts, targetSection, sectionMode, activeCategory?.id]);
 
   const sectionHeading = sectionMode
     ? sectionMode === 'poster'
@@ -227,98 +362,134 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     }, 450);
   };
 
+  const handleSelectSubFilter = (subId: string | null) => {
+    setSelectedSubFilterId(subId);
+    setVisibleCount(12);
+    if (subId) {
+      setSearchParams({ sub: subId }, { replace: true });
+    } else {
+      setSearchParams({}, { replace: true });
+    }
+  };
+
   const isPopNav = (navType === 'POP' || isPopSnap) && !pendingSlug;
   const shouldAnimateBar = !skipSlide && !isPopSnap && !(navType === 'POP' && !pendingSlug);
   const barSpring = shouldAnimateBar ? MOTION_SPRINGS.categorySlide : { duration: 0 };
 
+  if (!sectionMode && !pageLoading && !activeCategory) {
+    return (
+      <PageShell>
+        <div dir="rtl" className="mt-4 rounded-[24px] bg-white p-10 text-center shadow-sm">
+          <p className="font-arabic text-lg text-slate-700">الصنف غير موجود</p>
+          <button
+            type="button"
+            onClick={() => navigate('/')}
+            className="mt-4 rounded-full bg-[#00AEEF] px-6 py-2 font-arabic text-sm text-white cursor-pointer"
+          >
+            العودة للمتجر
+          </button>
+        </div>
+        <BottomFooterBar />
+        <BottomSectionCards />
+      </PageShell>
+    );
+  }
+
   return (
     <PageShell>
       {/* Full-Bleed Hero Banner / Slider only on section pages (Poster / Puzzle), not individual category pages */}
-      {Boolean(sectionMode) && <HeroBanner />}
+      {sectionMode && <HeroBanner section={sectionMode} />}
 
-      {/* Categories Title + Bar where active category is a wide white-outlined pill */}
-      <section aria-label="Category browser" className={sectionMode ? 'mt-4' : 'mt-1'}>
-        <h1 className="text-outline-blue text-[26px] sm:text-3xl leading-none mb-1.5">
-          {sectionHeading}
-        </h1>
+      {/* Categories Title + Bar (hidden if section has no active categories) */}
+      {(sectionMode || visibleCategories.length > 0) && (
+        <section aria-label="Category browser" className={sectionMode ? 'mt-4' : 'mt-1'}>
+          <h1 className="text-outline-blue text-[26px] sm:text-3xl leading-none mb-1.5">
+            {sectionHeading}
+          </h1>
 
-        <div
-          className={`relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm ${
-            pendingSlug ? 'pointer-events-none' : ''
-          }`}
-          style={{ backgroundColor: 'var(--color-pill-dark)' }}
-        >
-          <LayoutGroup id="category-circles-bar">
-            <motion.div
-              ref={catScrollRef}
-              layoutScroll
-              initial={false}
-              className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar ${
-                canScrollCats ? 'pr-5' : ''
+          {visibleCategories.length > 0 && (
+            <div
+              className={`relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm ${
+                pendingSlug ? 'pointer-events-none' : ''
               }`}
+              style={{ backgroundColor: 'var(--color-pill-dark)' }}
             >
-              {orderedCategories.map((cat) => {
-                const isActive = visualSelectedCat?.id === cat.id;
-                const isPendingItem = pendingSlug === cat.slug;
-                return (
-                  <motion.button
-                    key={cat.id}
-                    layout={shouldAnimateBar ? 'position' : false}
-                    layoutId={`category-bar-item-${cat.id}`}
-                    initial={false}
-                    transition={barSpring}
-                    type="button"
-                    onClick={() => handleSelectCategory(cat.slug)}
-                    className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl"
-                  >
-                    <motion.div
-                      layout={shouldAnimateBar}
-                      transition={barSpring}
-                      onLayoutAnimationComplete={() => {
-                        if (isPendingItem && pendingSlugRef.current === cat.slug) {
-                          commitCategoryNav(cat.slug, false);
-                        }
-                      }}
-                      className={`h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
-                        isActive
-                          ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
-                          : 'w-[44px] sm:w-[66px] lg:w-[74px]'
-                      }`}
-                      style={{ backgroundColor: 'var(--color-blue-primary)' }}
-                    >
-                      {cat.image_url ? (
-                        <img
-                          src={cat.image_url}
-                          alt={cat.name}
-                          className="h-full w-full object-cover"
-                        />
-                      ) : (
-                        <span className="font-latin text-xs sm:text-sm text-white/90">
-                          {isActive ? cat.name : cat.name.slice(0, 2)}
+              <LayoutGroup id="category-circles-bar">
+                <motion.div
+                  ref={catScrollRef}
+                  layoutScroll
+                  initial={false}
+                  className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar ${
+                    canScrollCats ? 'pr-5' : ''
+                  }`}
+                >
+                  {orderedCategories.map((cat) => {
+                    const isActive = visualSelectedCat?.id === cat.id;
+                    const isPendingItem = pendingSlug === cat.slug;
+                    return (
+                      <motion.button
+                        key={cat.id}
+                        layout={shouldAnimateBar ? 'position' : false}
+                        layoutId={`category-bar-item-${cat.id}`}
+                        initial={false}
+                        transition={barSpring}
+                        type="button"
+                        onClick={() => handleSelectCategory(cat.slug)}
+                        className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl"
+                      >
+                        <motion.div
+                          layout={shouldAnimateBar}
+                          transition={barSpring}
+                          onLayoutAnimationComplete={() => {
+                            if (isPendingItem && pendingSlugRef.current === cat.slug) {
+                              commitCategoryNav(cat.slug, false);
+                            }
+                          }}
+                          className={`h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
+                            isActive
+                              ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
+                              : 'w-[44px] sm:w-[66px] lg:w-[74px]'
+                          }`}
+                          style={{ backgroundColor: 'var(--color-blue-primary)' }}
+                        >
+                          {cat.image_url ? (
+                            <img
+                              src={cat.image_url}
+                              alt={cat.name}
+                              loading="lazy"
+                              decoding="async"
+                              referrerPolicy="no-referrer"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <span className="font-latin text-xs sm:text-sm text-white/90">
+                              {isActive ? cat.name : cat.name.slice(0, 2)}
+                            </span>
+                          )}
+                        </motion.div>
+                        <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
+                          {cat.name}
                         </span>
-                      )}
-                    </motion.div>
-                    <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
-                      {cat.name}
-                    </span>
-                  </motion.button>
-                );
-              })}
-            </motion.div>
-          </LayoutGroup>
+                      </motion.button>
+                    );
+                  })}
+                </motion.div>
+              </LayoutGroup>
 
-          {canScrollCats && (
-            <button
-              type="button"
-              aria-label="Scroll categories"
-              onClick={() => catScrollRef.current?.scrollBy({ left: 140, behavior: 'smooth' })}
-              className="absolute right-1.5 top-1/2 -translate-y-1/2 text-black/80 hover:text-white cursor-pointer"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
+              {canScrollCats && (
+                <button
+                  type="button"
+                  aria-label="Scroll categories"
+                  onClick={() => catScrollRef.current?.scrollBy({ left: 140, behavior: 'smooth' })}
+                  className="absolute right-1.5 top-1/2 -translate-y-1/2 text-black/80 hover:text-white cursor-pointer"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              )}
+            </div>
           )}
-        </div>
-      </section>
+        </section>
+      )}
 
       {sectionMode && (sectionMode === 'poster' || sectionMode === 'mugs') && sectionTypes.length > 0 && (
         <ProductTypesRow
@@ -331,6 +502,8 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
           }}
         />
       )}
+
+      {sectionMode && <PromoStrip section={sectionMode} />}
 
       <motion.div
         animate={{ opacity: pendingSlug ? 0.4 : 1 }}
@@ -361,7 +534,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             }
           >
 
-        {/* Sub-filters white pills row (Anime names etc.) */}
+        {/* Sub-filters white pills row */}
         {!sectionMode && categorySubFilters.length > 0 && (
           <div className="relative mt-2.5 flex items-center">
             <div
@@ -370,7 +543,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             >
               <button
                 type="button"
-                onClick={() => setSelectedSubFilterId(null)}
+                onClick={() => handleSelectSubFilter(null)}
                 className={`shrink-0 rounded-full px-4 py-1.5 font-latin text-[11px] sm:text-xs uppercase whitespace-nowrap shadow-xs transition-colors cursor-pointer ${
                   selectedSubFilterId === null
                     ? 'bg-[#00AEEF] text-white border border-white'
@@ -385,9 +558,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
                   <button
                     key={sf.id}
                     type="button"
-                    onClick={() =>
-                      setSelectedSubFilterId((prev) => (prev === sf.id ? null : sf.id))
-                    }
+                    onClick={() => handleSelectSubFilter(active ? null : sf.id)}
                     className={`shrink-0 rounded-full px-4 py-1.5 font-latin text-[11px] sm:text-xs uppercase whitespace-nowrap shadow-xs transition-colors cursor-pointer ${
                       active
                         ? 'bg-[#00AEEF] text-white border border-white'
@@ -415,28 +586,44 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
         {/* Main Filtered Product Grid (3x4 on mobile, 5 cols on desktop) */}
       <section aria-label="Category products" className="mt-3.5">
-        {filteredProducts.length === 0 ? (
+        {pageLoading ? (
+          <ProductGridSkeleton count={6} />
+        ) : filteredProducts.length === 0 && targetSection !== 'puzzle' ? (
           <div className="rounded-2xl bg-white/85 p-8 text-center">
             <p className="font-arabic text-base text-slate-600">
-              لا توجد منتجات مطابقة حالياً
+              لا توجد منتجات في هذا الصنف حالياً
             </p>
           </div>
         ) : (
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
+            {targetSection === 'puzzle' && (
+              <CustomHexAddCard
+                onSelectFiles={(files) => setCropQueue(files)}
+                onValidationError={showHexError}
+                existingCount={customHexItems.length}
+                onOpenExisting={() => setCustomHexModalOpen(true)}
+                index={0}
+              />
+            )}
             {filteredProducts.slice(0, visibleCount).map((product, index) => (
-              <ProductCard key={product.id} product={product} index={index} />
+              <ProductCard
+                key={product.id}
+                product={product}
+                productTypes={sectionProductTypes}
+                index={targetSection === 'puzzle' ? index + 1 : index}
+              />
             ))}
           </div>
         )}
 
         <LoadMorePill
-          visible={visibleCount < filteredProducts.length}
+          visible={!pageLoading && visibleCount < filteredProducts.length}
           onClick={() => setVisibleCount((c) => c + 12)}
         />
       </section>
 
       {/* TRENDING section (hidden when RPC returns empty) */}
-      {trendingProducts.length > 0 && (
+      {guardedTrendingProducts.length > 0 && (
         <section aria-label="Trending products" className="mt-6">
           <h2
             className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
@@ -446,13 +633,18 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
           </h2>
 
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-            {trendingProducts.slice(0, trendingVisible).map((product, index) => (
-              <ProductCard key={product.id} product={product} index={index} />
+            {guardedTrendingProducts.slice(0, trendingVisible).map((product, index) => (
+              <ProductCard
+                key={product.id}
+                product={product}
+                productTypes={sectionProductTypes}
+                index={index}
+              />
             ))}
           </div>
 
           <LoadMorePill
-            visible={trendingVisible < trendingProducts.length}
+            visible={trendingVisible < guardedTrendingProducts.length}
             onClick={() => setTrendingVisible((c) => c + 10)}
           />
         </section>
@@ -463,6 +655,37 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
           </motion.div>
         </AnimatePresence>
       </motion.div>
+
+      {targetSection === 'puzzle' && cropQueue.length > 0 && (
+        <CropModal
+          files={cropQueue}
+          onCompleteCell={handleCropComplete}
+          onCloseAll={() => setCropQueue([])}
+        />
+      )}
+
+      {targetSection === 'puzzle' && (
+        <CustomHexWhatsAppModal
+          open={customHexModalOpen && cropQueue.length === 0}
+          items={customHexItems}
+          onAddMoreFiles={(files) => setCropQueue(files)}
+          onRemoveItem={(itemId) =>
+            setCustomHexItems((prev) => prev.filter((item) => item.id !== itemId))
+          }
+          onValidationError={showHexError}
+          onClose={() => setCustomHexModalOpen(false)}
+        />
+      )}
+
+      {customHexError && (
+        <div
+          dir="rtl"
+          className="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-full bg-red-50 border border-red-300 px-4 py-2 shadow-lg text-xs font-arabic text-red-700"
+        >
+          <AlertCircle className="h-4 w-4 text-[#E03A3E] shrink-0" />
+          <span>{customHexError}</span>
+        </div>
+      )}
     </PageShell>
   );
 }

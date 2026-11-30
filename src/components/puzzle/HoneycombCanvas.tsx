@@ -1,7 +1,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { Move, RefreshCw, RotateCcw, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import { optimizeStorageUrl } from '../../lib/media';
+import { useAppReducedMotion } from '../../lib/motion';
 import type { Product, PuzzleCell, PuzzleConfig } from '../../types/store';
 import {
   findNextFreeSpiralSlot,
@@ -41,7 +42,7 @@ export default function HoneycombCanvas({
   onMoveOrSwap,
   onCancelModes,
 }: HoneycombCanvasProps) {
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useAppReducedMotion();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [popoverSlot, setPopoverSlot] = useState<number | null>(null);
 

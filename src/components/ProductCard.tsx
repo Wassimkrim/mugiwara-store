@@ -1,15 +1,22 @@
 import React, { useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { motion, useReducedMotion } from 'motion/react';
-import type { Product } from '../types/store';
+import { motion } from 'motion/react';
+import type { Product, ProductType } from '../types/store';
 import { useCart } from '../context/CartContext';
 import { useStore } from '../context/StoreContext';
 import { optimizeStorageUrl } from '../lib/media';
-import { getAvailableProductVariants, getAvailableProductSizes } from '../lib/variants';
+import { useAppReducedMotion } from '../lib/motion';
+import {
+  getAvailableProductSizes,
+  getAvailableProductVariants,
+  getOptionPrimaryImage,
+} from '../lib/variants';
+import { getCachedSectionProductTypes } from '../services/products';
 
 interface ProductCardProps {
   product: Product;
+  productTypes?: ProductType[];
   index?: number;
 }
 
@@ -18,31 +25,29 @@ export function computeDiscountPercent(price: number, oldPrice: number | null): 
   return Math.round(((oldPrice - price) / oldPrice) * 100);
 }
 
-export default function ProductCard({ product, index = 0 }: ProductCardProps) {
-  const navigate = useNavigate();
+export default function ProductCard({
+  product,
+  productTypes,
+  index = 0,
+}: ProductCardProps) {
   const { addToCart } = useCart();
-  const { settings, productTypes, cartIconRef } = useStore();
+  const { settings, cartIconRef } = useStore();
   const imgBoxRef = useRef<HTMLDivElement | null>(null);
   const [plusRotated, setPlusRotated] = useState(false);
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useAppReducedMotion();
 
   const discount = computeDiscountPercent(product.price, product.old_price);
   const currency = settings.currency_label || 'DA';
   const mainImage = optimizeStorageUrl(product.images?.[0] || '', { width: 500, quality: 78 });
+  const resolvedTypes = productTypes ?? getCachedSectionProductTypes(product.section);
 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (!product.in_stock) return;
 
-    // Pick default color if any
-    const defaultColor =
-      Array.isArray(product.colors) && product.colors.length > 0
-        ? product.colors.find((c) => c.in_stock) || product.colors[0]
-        : undefined;
-
     // Pick default variant if any
-    const availableVariants = getAvailableProductVariants(product, productTypes);
+    const availableVariants = getAvailableProductVariants(product, resolvedTypes);
     const defaultVariant = availableVariants.length > 0 ? availableVariants[0] : null;
 
     // Pick default size if any
@@ -55,20 +60,20 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
       1,
       imgBoxRef.current,
       cartIconRef.current,
-      defaultColor,
+      undefined,
       defaultVariant
         ? {
             type_id: defaultVariant.productType.id,
             name: defaultVariant.productType.name,
             extra: defaultVariant.extra,
-            image: defaultVariant.variant?.image || undefined,
+            image: getOptionPrimaryImage(defaultVariant.variant),
           }
         : undefined,
       defaultSize
         ? {
             name: defaultSize.name,
             extra: defaultSize.extra,
-            image: defaultSize.image || undefined,
+            image: getOptionPrimaryImage(defaultSize),
           }
         : undefined
     );
@@ -92,12 +97,12 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
 
   return (
     <motion.div
-      initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
+      initial={prefersReducedMotion || index >= 6 ? false : { opacity: 0, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 'some' }}
       transition={{
-        duration: 0.24,
-        delay: index < 12 ? Math.min(index * 0.022, 0.24) : 0,
+        duration: 0.2,
+        delay: index < 6 ? Math.min(index * 0.02, 0.12) : 0,
       }}
       whileHover={prefersReducedMotion ? undefined : { y: -3 }}
       className="group"
@@ -117,6 +122,7 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
                 src={mainImage}
                 alt={product.name}
                 loading="lazy"
+                decoding="async"
                 referrerPolicy="no-referrer"
                 className={imageHoverClass}
               />
@@ -135,18 +141,12 @@ export default function ProductCard({ product, index = 0 }: ProductCardProps) {
 
             {/* Red rectangular discount badge top-right (hidden if no discount) */}
             {discount > 0 && (
-              <motion.span
-                animate={prefersReducedMotion ? undefined : { scale: [1, 1.04, 1] }}
-                transition={
-                  prefersReducedMotion
-                    ? undefined
-                    : { duration: 2.2, repeat: Infinity, ease: 'easeInOut' }
-                }
+              <span
                 className="absolute top-1.5 right-1.5 rounded-[5px] px-1.5 py-0.5 font-latin text-[10px] sm:text-[11px] leading-none text-white shadow-sm"
                 style={{ backgroundColor: 'var(--color-red-accent)' }}
               >
                 -{discount}%
-              </motion.span>
+              </span>
             )}
           </Link>
 

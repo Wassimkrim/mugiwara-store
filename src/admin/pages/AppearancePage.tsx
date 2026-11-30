@@ -1,32 +1,41 @@
-import React, { useEffect, useState } from 'react';
-import { Palette, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Palette, RotateCcw, Save } from 'lucide-react';
 import ColorPicker from '../components/ColorPicker';
 import FontPicker from '../components/FontPicker';
-import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
 import { applyDynamicTheme } from '../../context/StoreContext';
 import {
-  DEFAULT_COLOR_PALETTE,
   DEFAULT_FONTS_CONFIG,
   DEFAULT_STORE_COLORS,
 } from '../../data/demoData';
 import { saveSettingKey } from '../../services/adminService';
-import type { ColorPaletteItem, StoreFontsConfig, StoreSettings } from '../../types/store';
+import type { StoreFontsConfig, StoreSettings } from '../../types/store';
 
 interface AppearancePageProps {
   settings: StoreSettings;
   onRefresh: () => Promise<void>;
 }
 
+function mergeFontsConfig(raw?: StoreFontsConfig): StoreFontsConfig {
+  return {
+    ...DEFAULT_FONTS_CONFIG,
+    ...raw,
+    latin: {
+      ...DEFAULT_FONTS_CONFIG.latin,
+      ...(raw?.latin || {}),
+    },
+    arabic: {
+      ...DEFAULT_FONTS_CONFIG.arabic,
+      ...(raw?.arabic || {}),
+    },
+  };
+}
+
 export default function AppearancePage({ settings, onRefresh }: AppearancePageProps) {
   const { showToast } = useAdminToast();
-  const [fonts, setFonts] = useState<StoreFontsConfig>(settings.fonts || DEFAULT_FONTS_CONFIG);
+  const [fonts, setFonts] = useState<StoreFontsConfig>(() => mergeFontsConfig(settings.fonts));
   const [colors, setColors] = useState({ ...DEFAULT_STORE_COLORS, ...settings.colors });
   const [fontScale, setFontScale] = useState<number>(settings.font_scale ?? 1);
-  const [palette, setPalette] = useState<ColorPaletteItem[]>(
-    settings.color_palette || DEFAULT_COLOR_PALETTE
-  );
-  const [newPal, setNewPal] = useState<ColorPaletteItem>({ name: '', name_ar: '', hex: '#00AEEF' });
   const [saving, setSaving] = useState(false);
 
   // Live preview in document while editing
@@ -40,7 +49,6 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
       await Promise.all([
         saveSettingKey('fonts', fonts),
         saveSettingKey('colors', colors),
-        saveSettingKey('color_palette', palette),
         saveSettingKey('font_scale', fontScale),
       ]);
       await onRefresh();
@@ -62,18 +70,12 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
     showToast('info', 'تم استرجاع الألوان الأصلية (اضغط حفظ لتثبيتها)');
   };
 
-  const addPaletteColor = () => {
-    if (!newPal.name.trim() || !newPal.name_ar.trim()) return;
-    setPalette((prev) => [...prev, { ...newPal, name: newPal.name.trim(), name_ar: newPal.name_ar.trim() }]);
-    setNewPal({ name: '', name_ar: '', hex: '#00AEEF' });
-  };
-
   return (
     <div dir="rtl" className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="font-arabic text-xl font-bold text-[#1B5870] flex items-center gap-2">
           <Palette className="h-5 w-5 text-[#00AEEF]" />
-          <span>الخطوط والألوان وباليت المنتجات</span>
+          <span>الخطوط والألوان</span>
         </h2>
         <button
           type="button"
@@ -101,15 +103,16 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
           <FontPicker kind="arabic" value={fonts.arabic} onChange={(arabic) => setFonts({ ...fonts, arabic })} />
         </div>
 
-        <div className="rounded-xl bg-[#EBF7FD] border border-[#8ED8F8] p-4 space-y-1 text-center">
+        <div className="rounded-xl bg-[#EBF7FD] border border-[#8ED8F8] p-4 space-y-1.5 text-center">
           <p className="font-arabic text-xs text-slate-500">معاينة حية للخطوط المختارة:</p>
           <p dir="ltr" className="font-latin text-xl text-[#00AEEF]">MUGIWARA STORE — 1200 DA</p>
-          <p className="font-arabic text-lg text-[#1B5870]">للطلبات الخاصة — كوب أنمي بجودة عالية</p>
+          <p className="font-arabic text-lg text-[#1B5870]">للطلبات الخاصة — كوب وإطار سداسي بجودة عالية</p>
+          <p className="font-arabic text-xs text-slate-600">نص عربي صغير للتجربة: متوفر في 3 من 3 أنواع</p>
         </div>
 
         <div>
           <label className="block font-arabic text-xs text-slate-600 mb-1">
-            التحكم في حجم الخط العام ({Math.round(fontScale * 100)}%)
+            التحكم في حجم الخط العام للموقع ({Math.round(fontScale * 100)}%)
           </label>
           <input
             type="range"
@@ -158,39 +161,6 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
             className="w-full max-w-xs accent-[#00AEEF]"
           />
         </div>
-      </div>
-
-      {/* 3. Color Palette for Products */}
-      <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-3">
-        <h3 className="font-arabic text-base font-bold text-[#1B5870]">
-          باليت ألوان الأكواب والمنتجات ({palette.length})
-        </h3>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <input type="text" value={newPal.name_ar} onChange={(e) => setNewPal({ ...newPal, name_ar: e.target.value })} placeholder="الاسم بالعربية (أسود)" className="rounded-xl border border-slate-200 px-3 py-1.5 font-arabic text-xs" />
-          <input type="text" dir="ltr" value={newPal.name} onChange={(e) => setNewPal({ ...newPal, name: e.target.value })} placeholder="English (Black)" className="rounded-xl border border-slate-200 px-3 py-1.5 font-latin text-xs" />
-          <input type="color" value={newPal.hex} onChange={(e) => setNewPal({ ...newPal, hex: e.target.value })} className="h-9 w-full rounded-xl border border-slate-200 cursor-pointer" />
-          <button type="button" onClick={addPaletteColor} className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#00AEEF] px-3 py-1.5 font-arabic text-xs text-white cursor-pointer">
-            <Plus className="h-3.5 w-3.5" />
-            <span>إضافة للباليت</span>
-          </button>
-        </div>
-
-        <SortableList
-          items={palette.map((p) => ({ ...p, id: `${p.name}-${p.hex}` }))}
-          onReorder={(next) => setPalette(next.map(({ name, name_ar, hex }) => ({ name, name_ar, hex })))}
-          renderItem={(item, idx) => (
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <span className="h-5 w-5 rounded-full border border-slate-300" style={{ backgroundColor: item.hex }} />
-                <span className="font-arabic text-xs font-bold text-slate-800">{item.name_ar}</span>
-                <span dir="ltr" className="font-latin text-xs text-slate-400">({item.name} • {item.hex})</span>
-              </div>
-              <button type="button" onClick={() => setPalette((prev) => prev.filter((_, i) => i !== idx))} className="p-1 text-red-500 cursor-pointer">
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-        />
       </div>
     </div>
   );

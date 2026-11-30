@@ -6,17 +6,21 @@ import { useCart } from '../context/CartContext';
 import { useStore } from '../context/StoreContext';
 import { DEFAULT_PUZZLE_CONFIG } from '../data/demoData';
 import { resolveCustomDesignShareUrl } from '../services/storeService';
+import { fetchProductsByIds } from '../services/products';
+import type { Product } from '../types/store';
 import PuzzleMiniPreview from './puzzle/PuzzleMiniPreview';
 import { calculatePuzzlePricing } from './puzzle/puzzleLayout';
+import { getOptionPrimaryImage } from '../lib/variants';
 
 export default function CartDrawer() {
   const navigate = useNavigate();
   const { items, isCartOpen, setIsCartOpen, updateQty, removeItem, removePuzzleItem } = useCart();
-  const { settings, products, openCartOrder } = useStore();
+  const { settings, openCartOrder } = useStore();
   const currency = settings.currency_label || 'DA';
   const puzzleConfig = settings.puzzle_config || DEFAULT_PUZZLE_CONFIG;
 
   const [customUrls, setCustomUrls] = useState<Record<string, string>>({});
+  const [puzzleProducts, setPuzzleProducts] = useState<Product[]>([]);
   const [fontScale, setFontScale] = useState<number>(() => {
     if (typeof window !== 'undefined') {
       const saved = localStorage.getItem('mugiwara_font_scale');
@@ -27,6 +31,29 @@ export default function CartDrawer() {
     }
     return typeof settings.font_scale === 'number' ? settings.font_scale : 1;
   });
+
+  const puzzleProductIdsKey = useMemo(() => {
+    const ids = new Set<string>();
+    for (const item of items) {
+      if (item.kind !== 'puzzle' || !item.puzzle_cells) continue;
+      for (const c of item.puzzle_cells) {
+        if ('product_id' in c && c.product_id) ids.add(c.product_id);
+      }
+    }
+    return Array.from(ids).sort().join('|');
+  }, [items]);
+
+  useEffect(() => {
+    if (!puzzleProductIdsKey || !isCartOpen) return;
+    let active = true;
+    const ids = puzzleProductIdsKey.split('|').filter(Boolean);
+    fetchProductsByIds(ids).then((rows) => {
+      if (active) setPuzzleProducts(rows);
+    });
+    return () => {
+      active = false;
+    };
+  }, [puzzleProductIdsKey, isCartOpen]);
 
   const customPathsKey = useMemo(() => {
     const paths = new Set<string>();
@@ -107,12 +134,12 @@ export default function CartDrawer() {
         const sizeImg =
           item.size_image ||
           (item.size
-            ? item.product.sizes?.find((s) => s.name === item.size)?.image || undefined
+            ? getOptionPrimaryImage(item.product.sizes?.find((s) => s.name === item.size))
             : undefined);
         const variantImg =
           item.type_image ||
           (item.type_id
-            ? item.product.variants?.find((v) => v.type_id === item.type_id)?.image || undefined
+            ? getOptionPrimaryImage(item.product.variants?.find((v) => v.type_id === item.type_id))
             : undefined);
         const colorImg = item.color
           ? item.product.colors?.find((c) => c.name === item.color)?.image
@@ -247,7 +274,7 @@ export default function CartDrawer() {
                             compact
                             cells={info.cells}
                             config={puzzleConfig}
-                            products={products}
+                            products={puzzleProducts}
                             customUrls={customUrls}
                           />
                         </div>
@@ -318,12 +345,12 @@ export default function CartDrawer() {
                   const sizeImg =
                     size_image ||
                     (size
-                      ? product.sizes?.find((s) => s.name === size)?.image || undefined
+                      ? getOptionPrimaryImage(product.sizes?.find((s) => s.name === size))
                       : undefined);
                   const variantImg =
                     type_image ||
                     (type_id
-                      ? product.variants?.find((v) => v.type_id === type_id)?.image || undefined
+                      ? getOptionPrimaryImage(product.variants?.find((v) => v.type_id === type_id))
                       : undefined);
                   const colorImg = color
                     ? product.colors?.find((c) => c.name === color)?.image

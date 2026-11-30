@@ -13,6 +13,34 @@ export interface ResolvedVariantOption {
   extra: number;
 }
 
+export function getOptionImages(
+  option?: { image?: string | null; images?: string[] } | null
+): string[] {
+  if (!option) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  if (Array.isArray(option.images)) {
+    for (const raw of option.images) {
+      const clean = typeof raw === 'string' ? raw.trim() : '';
+      if (clean && !seen.has(clean)) {
+        seen.add(clean);
+        out.push(clean);
+      }
+    }
+  }
+  const legacy = typeof option.image === 'string' ? option.image.trim() : '';
+  if (legacy && !seen.has(legacy)) {
+    out.unshift(legacy);
+  }
+  return out;
+}
+
+export function getOptionPrimaryImage(
+  option?: { image?: string | null; images?: string[] } | null
+): string | undefined {
+  return getOptionImages(option)[0];
+}
+
 export function getOrderedSectionTypes(
   productTypes: ProductType[],
   section: ProductSection
@@ -36,7 +64,7 @@ export function getProductTypeOptions(
   product: Pick<Product, 'section' | 'variants'> | undefined | null,
   productTypes: ProductType[]
 ): ResolvedVariantOption[] {
-  if (!product || (product.section !== 'mugs' && product.section !== 'poster')) return [];
+  if (!product || !product.section) return [];
   const orderedTypes = getOrderedSectionTypes(productTypes, product.section);
   const variants = getProductVariants(product);
   const variantMap = new Map<string, ProductVariant>();
@@ -72,15 +100,19 @@ export const getAvailableMugVariants = getAvailableProductVariants;
 export function getProductSizeOptions(
   product: Pick<Product, 'section' | 'sizes'> | undefined | null
 ): ProductSizeOption[] {
-  if (!product || product.section !== 'poster' || !Array.isArray(product.sizes)) return [];
+  if (!product || !Array.isArray(product.sizes)) return [];
   return product.sizes
     .filter((s) => Boolean(s && typeof s.name === 'string' && s.name.trim()))
-    .map((s) => ({
-      name: s.name.trim(),
-      extra: Math.max(0, Number(s.extra) || 0),
-      in_stock: s.in_stock !== false,
-      image: s.image || null,
-    }));
+    .map((s) => {
+      const imgs = getOptionImages(s);
+      return {
+        name: s.name.trim(),
+        extra: Math.max(0, Number(s.extra) || 0),
+        in_stock: s.in_stock !== false,
+        image: imgs[0] || null,
+        images: imgs,
+      };
+    });
 }
 
 export function getAvailableProductSizes(

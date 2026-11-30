@@ -1,7 +1,8 @@
 import { Link } from 'react-router-dom';
-import { motion, useReducedMotion } from 'motion/react';
+import { motion } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { optimizeStorageUrl } from '../lib/media';
+import { useAppReducedMotion } from '../lib/motion';
 
 interface BottomSectionCardsProps {
   includeMugs?: boolean;
@@ -9,7 +10,7 @@ interface BottomSectionCardsProps {
 
 export default function BottomSectionCards({ includeMugs = false }: BottomSectionCardsProps) {
   const { sections } = useStore();
-  const prefersReducedMotion = useReducedMotion();
+  const prefersReducedMotion = useAppReducedMotion();
 
   const visibleSections = includeMugs
     ? sections
@@ -52,7 +53,8 @@ export default function BottomSectionCards({ includeMugs = false }: BottomSectio
                 <img
                   src={optimizeStorageUrl(sec.image_url, { width: 800, quality: 78 })}
                   alt={`${sec.title_en} - ${sec.title_ar}`}
-                  loading="lazy"
+                  loading={includeMugs && idx < 2 ? 'eager' : 'lazy'}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
                 />

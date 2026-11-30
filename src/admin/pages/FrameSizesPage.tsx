@@ -4,7 +4,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
 import { bulkUpdateProductSize, saveFrameSizes } from '../../services/adminService';
-import type { Product, StoreSettings } from '../../types/store';
+import type { Product, ProductSection, StoreSettings } from '../../types/store';
 
 interface FrameSizesPageProps {
   products: Product[];
@@ -17,6 +17,12 @@ interface SizeItem {
   name: string;
 }
 
+const SECTION_LABELS: Record<ProductSection, string> = {
+  poster: 'الإطارات',
+  puzzle: 'الإطارات السداسية',
+  mugs: 'الأكواب',
+};
+
 export default function FrameSizesPage({
   products,
   settings,
@@ -25,6 +31,7 @@ export default function FrameSizesPage({
   const { showToast } = useAdminToast();
   const [sizes, setSizes] = useState<string[]>(() => settings.frame_sizes || []);
   const [newSize, setNewSize] = useState('');
+  const [targetSection, setTargetSection] = useState<ProductSection>('poster');
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [editingVal, setEditingVal] = useState('');
   const [saving, setSaving] = useState(false);
@@ -54,26 +61,26 @@ export default function FrameSizesPage({
     const clean = newSize.trim();
     if (!clean) return;
     if (sizes.some((s) => s.toLowerCase() === clean.toLowerCase())) {
-      showToast('error', 'هذا المقاس موجود مسبقاً');
+      showToast('error', 'هذا المتغير موجود مسبقاً');
       return;
     }
     setNewSize('');
-    await persistSizes([...sizes, clean], 'تمت إضافة المقاس إلى المكتبة');
+    await persistSizes([...sizes, clean], 'تمت إضافة المتغير إلى المكتبة');
   };
 
   const handleSaveEdit = async (idx: number) => {
     const clean = editingVal.trim();
     if (!clean) {
-      showToast('error', 'يرجى إدخال اسم المقاس');
+      showToast('error', 'يرجى إدخال اسم المتغير');
       return;
     }
     if (sizes.some((s, i) => i !== idx && s.toLowerCase() === clean.toLowerCase())) {
-      showToast('error', 'هذا المقاس موجود مسبقاً');
+      showToast('error', 'هذا المتغير موجود مسبقاً');
       return;
     }
     const next = sizes.map((s, i) => (i === idx ? clean : s));
     setEditingIdx(null);
-    await persistSizes(next, 'تم تحديث المقاس');
+    await persistSizes(next, 'تم تحديث المتغير');
   };
 
   const sortableItems: SizeItem[] = sizes.map((name, idx) => ({
@@ -81,31 +88,52 @@ export default function FrameSizesPage({
     name,
   }));
 
-  const posterIds = products.filter((p) => p.section === 'poster').map((p) => p.id);
+  const targetSectionIds = products
+    .filter((p) => p.section === targetSection)
+    .map((p) => p.id);
 
   return (
     <div dir="rtl" className="space-y-5 max-w-3xl">
-      <div className="flex items-center gap-2">
-        <Ruler className="h-5 w-5 text-[#00AEEF]" />
-        <h2 className="font-arabic text-xl font-bold text-[#1B5870]">
-          مقاسات الإطارات ({sizes.length})
-        </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Ruler className="h-5 w-5 text-[#00AEEF]" />
+          <h2 className="font-arabic text-xl font-bold text-[#1B5870]">
+            مكتبة المقاسات والمتغيرات ({sizes.length})
+          </h2>
+        </div>
+
+        <div className="flex items-center gap-1 rounded-xl bg-white border border-slate-200 p-1">
+          {(['poster', 'puzzle', 'mugs'] as const).map((sec) => (
+            <button
+              key={sec}
+              type="button"
+              onClick={() => setTargetSection(sec)}
+              className={`rounded-lg px-2.5 py-1 font-arabic text-xs cursor-pointer transition ${
+                targetSection === sec
+                  ? 'bg-[#00AEEF] text-white'
+                  : 'text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {SECTION_LABELS[sec]}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="flex items-center gap-2 rounded-xl bg-[#EBF7FD] border border-[#8ED8F8] px-3.5 py-2.5 text-[#1B5870]">
         <Info className="h-4 w-4 text-[#00AEEF] shrink-0" />
         <p className="font-arabic text-xs font-bold">
-          مكتبة المقاسات السريعة لإضافتها بنقرة واحدة داخل صفحة الإطار. حذف مقاس هنا لا يحذفه من المنتجات الموجودة.
+          أضف أحجاماً أو نصوصاً أو أرقاماً هنا (مثل 30x40 cm أو 5 قطع أو كتابة مخصصة) لاستخدامها بسرعة في الإطارات والإطارات السداسية والأكواب.
         </p>
       </div>
 
       <form onSubmit={handleAdd} className="rounded-2xl bg-white border border-slate-200 p-4 flex flex-wrap gap-2.5">
         <input
-          dir="ltr"
+          dir="auto"
           type="text"
           value={newSize}
           onChange={(e) => setNewSize(e.target.value)}
-          placeholder="مثال: 30x40 cm"
+          placeholder="مثال: 30x40 cm أو 5 قطع أو كتابة مخصصة"
           className="flex-1 min-w-[180px] rounded-xl border border-slate-200 px-3 py-2 font-latin text-sm"
         />
         <button
@@ -120,18 +148,18 @@ export default function FrameSizesPage({
 
       {sizes.length === 0 ? (
         <div className="rounded-2xl bg-white border border-slate-200 p-8 text-center">
-          <p className="font-arabic text-sm text-slate-500">لا توجد مقاسات محفوظة في المكتبة حالياً</p>
+          <p className="font-arabic text-sm text-slate-500">لا توجد متغيرات محفوظة في المكتبة حالياً</p>
         </div>
       ) : (
         <SortableList
           items={sortableItems}
-          onReorder={(nextItems) => persistSizes(nextItems.map((x) => x.name), 'تم حفظ ترتيب المقاسات')}
+          onReorder={(nextItems) => persistSizes(nextItems.map((x) => x.name), 'تم حفظ الترتيب')}
           renderItem={(item, idx) => (
             <div className="flex flex-wrap items-center justify-between gap-2">
               {editingIdx === idx ? (
                 <div className="flex items-center gap-1.5 flex-1">
                   <input
-                    dir="ltr"
+                    dir="auto"
                     type="text"
                     value={editingVal}
                     onChange={(e) => setEditingVal(e.target.value)}
@@ -156,20 +184,20 @@ export default function FrameSizesPage({
                   </button>
                 </div>
               ) : (
-                <span dir="ltr" className="font-latin text-sm text-[#1B5870] font-bold">
+                <span dir="auto" className="font-latin text-sm text-[#1B5870] font-bold">
                   {item.name}
                 </span>
               )}
 
               <div className="flex items-center gap-1.5 shrink-0">
-                {posterIds.length > 0 && editingIdx !== idx && (
+                {targetSectionIds.length > 0 && editingIdx !== idx && (
                   <button
                     type="button"
                     onClick={() => setApplyAllSize(item.name)}
                     className="inline-flex items-center gap-1 rounded-lg border border-[#8ED8F8] bg-[#EBF7FD] px-2.5 py-1 font-arabic text-[11px] text-[#1B5870] hover:bg-[#D9F1FC] cursor-pointer"
                   >
                     <Layers className="h-3 w-3 text-[#00AEEF]" />
-                    <span>إضافة هذا المقاس لكل الإطارات</span>
+                    <span>إضافة لكل {SECTION_LABELS[targetSection]}</span>
                   </button>
                 )}
                 <button
@@ -199,22 +227,22 @@ export default function FrameSizesPage({
 
       <ConfirmDialog
         open={deleteIdx !== null}
-        message={`هل تريد حذف "${deleteIdx !== null ? sizes[deleteIdx] : ''}" من مكتبة المقاسات؟ (لن يتم حذفه من المنتجات الموجودة)`}
+        message={`هل تريد حذف "${deleteIdx !== null ? sizes[deleteIdx] : ''}" من مكتبة المتغيرات؟ (لن يتم حذفه من المنتجات الموجودة)`}
         confirmLabel="حذف"
         onCancel={() => setDeleteIdx(null)}
         onConfirm={async () => {
           if (deleteIdx === null) return;
           const next = sizes.filter((_, i) => i !== deleteIdx);
           setDeleteIdx(null);
-          await persistSizes(next, 'تم حذف المقاس من المكتبة');
+          await persistSizes(next, 'تم حذف المتغير من المكتبة');
         }}
       />
 
       <ConfirmDialog
         open={Boolean(applyAllSize)}
         danger={false}
-        title="إضافة المقاس لكل الإطارات"
-        message={`هل تريد إضافة المقاس "${applyAllSize || ''}" إلى جميع الإطارات (${posterIds.length})؟`}
+        title={`إضافة المتغير لكل ${SECTION_LABELS[targetSection]}`}
+        message={`هل تريد إضافة المتغير "${applyAllSize || ''}" إلى جميع منتجات ${SECTION_LABELS[targetSection]} (${targetSectionIds.length})؟`}
         confirmLabel="إضافة للكل"
         onCancel={() => setApplyAllSize(null)}
         onConfirm={async () => {
@@ -222,9 +250,15 @@ export default function FrameSizesPage({
           const target = applyAllSize;
           setApplyAllSize(null);
           try {
-            const count = await bulkUpdateProductSize(products, posterIds, target, 'add');
+            const count = await bulkUpdateProductSize(
+              products,
+              targetSectionIds,
+              target,
+              'add',
+              targetSection
+            );
             await onRefresh();
-            showToast('success', `تمت إضافة المقاس إلى ${count} إطار`);
+            showToast('success', `تمت إضافة المتغير إلى ${count} منتج`);
           } catch (err) {
             showToast('error', err instanceof Error ? err.message : 'تعذر التطبيق');
           }

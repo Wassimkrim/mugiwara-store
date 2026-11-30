@@ -252,36 +252,77 @@ export async function fetchAllAdminData() {
   };
 }
 
+export function mapAdminDbError(rawMessage: string): string {
+  const lower = (rawMessage || '').toLowerCase();
+  if (lower.includes('section_mismatch_category')) {
+    return 'الصنف لا ينتمي لهذا القسم';
+  }
+  if (lower.includes('section_mismatch_type')) {
+    return 'النوع لا ينتمي لهذا القسم';
+  }
+  if (lower.includes('section_mismatch_filter')) {
+    return 'الأنمي لا ينتمي لهذا الصنف';
+  }
+  if (lower.includes('section_mismatch_variant')) {
+    return 'أحد الأنواع المتوفرة لا ينتمي لهذا القسم';
+  }
+  if (lower.includes('same_section')) {
+    return 'الصنف موجود بالفعل في هذا القسم';
+  }
+  if (lower.includes('already_exists')) {
+    return 'يوجد صنف بنفس الرابط (Slug) في هذا القسم بالفعل';
+  }
+  if (lower.includes('invalid_section')) {
+    return 'القسم المحدد غير صالح';
+  }
+  if (lower.includes('not_found')) {
+    return 'العنصر المطلوب غير موجود';
+  }
+  if (lower.includes('forbidden')) {
+    return 'ليس لديك صلاحية تنفيذ هذا الإجراء';
+  }
+  return rawMessage;
+}
+
+export async function adminCloneCategoryRpc(
+  categoryId: string,
+  targetSection: ProductSection
+): Promise<string> {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  const { data, error } = await supabase.rpc('admin_clone_category', {
+    p_category: categoryId,
+    p_section: targetSection,
+  });
+  if (error) {
+    throw new Error(mapAdminDbError(error.message));
+  }
+  return String(data || '');
+}
+
 export async function upsertProduct(product: Partial<Product>) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { data, error } = await supabase.from('products').upsert(product).select().single();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
   return data as Product;
 }
 
 export async function deleteProducts(ids: string[]) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('products').delete().in('id', ids);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function bulkSetProductsActive(ids: string[], active: boolean) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('products').update({ active }).in('id', ids);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function upsertCategory(category: Partial<Category>) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { data, error } = await supabase.from('categories').upsert(category).select().single();
   if (error) {
-    if (error.message.toLowerCase().includes('section') && 'section' in category) {
-      const { section: _ignored, ...withoutSection } = category;
-      const retry = await supabase.from('categories').upsert(withoutSection).select().single();
-      if (retry.error) throw new Error(retry.error.message);
-      return retry.data as Category;
-    }
-    throw new Error(error.message);
+    throw new Error(mapAdminDbError(error.message));
   }
   return data as Category;
 }
@@ -289,46 +330,46 @@ export async function upsertCategory(category: Partial<Category>) {
 export async function deleteCategory(id: string) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('categories').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function upsertSubFilter(subFilter: Partial<SubFilter>) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { data, error } = await supabase.from('sub_filters').upsert(subFilter).select().single();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
   return data as SubFilter;
 }
 
 export async function deleteSubFilter(id: string) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('sub_filters').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function upsertProductType(pt: Partial<ProductType>) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { data, error } = await supabase.from('product_types').upsert(pt).select().single();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
   return data as ProductType;
 }
 
 export async function deleteProductType(id: string) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('product_types').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function upsertSection(sec: Partial<SectionItem>) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { data, error } = await supabase.from('sections').upsert(sec).select().single();
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
   return data as SectionItem;
 }
 
 export async function deleteSection(id: string) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('sections').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function upsertHeroSlide(slide: Partial<HeroSlide>) {
@@ -339,10 +380,10 @@ export async function upsertHeroSlide(slide: Partial<HeroSlide>) {
     if ((msg.includes('starts_at') || msg.includes('ends_at')) && ('starts_at' in slide || 'ends_at' in slide)) {
       const { starts_at: _s, ends_at: _e, ...rest } = slide;
       const retry = await supabase.from('hero_slides').upsert(rest).select().single();
-      if (retry.error) throw new Error(retry.error.message);
+      if (retry.error) throw new Error(mapAdminDbError(retry.error.message));
       return retry.data as HeroSlide;
     }
-    throw new Error(error.message);
+    throw new Error(mapAdminDbError(error.message));
   }
   return data as HeroSlide;
 }
@@ -350,19 +391,19 @@ export async function upsertHeroSlide(slide: Partial<HeroSlide>) {
 export async function deleteHeroSlide(id: string) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('hero_slides').delete().eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function bulkMoveProductsCategory(ids: string[], categoryId: string) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('products').update({ category_id: categoryId }).in('id', ids);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function applyColorsToProducts(ids: string[], colors: ProductColor[]) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('products').update({ colors }).in('id', ids);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
 export async function applyVariantsToProducts(
@@ -382,10 +423,14 @@ export async function applyVariantsToProducts(
     .update({ variants: sanitized })
     .in('id', ids)
     .eq('section', section);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
 }
 
-export async function applySizesToProducts(ids: string[], sizes: ProductSizeOption[]) {
+export async function applySizesToProducts(
+  ids: string[],
+  sizes: ProductSizeOption[],
+  section?: ProductSection
+) {
   if (!supabase) throw new Error('Supabase غير متصل');
   if (ids.length === 0) return;
   const sanitized = sizes
@@ -395,11 +440,14 @@ export async function applySizesToProducts(ids: string[], sizes: ProductSizeOpti
       extra: Math.max(0, Number(s.extra) || 0),
       in_stock: s.in_stock !== false,
     }));
-  const { error } = await supabase
+  let query = supabase
     .from('products')
     .update({ sizes: sanitized })
-    .in('id', ids)
-    .eq('section', 'poster');
+    .in('id', ids);
+  if (section) {
+    query = query.eq('section', section);
+  }
+  const { error } = await query;
   if (error) throw new Error(error.message);
 }
 
@@ -407,16 +455,19 @@ export async function bulkUpdateProductSize(
   productsList: Product[],
   ids: string[],
   sizeName: string,
-  action: 'add' | 'remove'
+  action: 'add' | 'remove',
+  targetSection?: ProductSection
 ): Promise<number> {
   if (!supabase) throw new Error('Supabase غير متصل');
   const cleanName = sizeName.trim();
   if (!cleanName || ids.length === 0) return 0;
 
-  const targetPosters = productsList.filter((p) => ids.includes(p.id) && p.section === 'poster');
+  const targetProducts = productsList.filter(
+    (p) => ids.includes(p.id) && (targetSection ? p.section === targetSection : true)
+  );
   let updatedCount = 0;
 
-  for (const prod of targetPosters) {
+  for (const prod of targetProducts) {
     const current = Array.isArray(prod.sizes) ? prod.sizes : [];
     let next: ProductSizeOption[] | null = null;
     const exists = current.some((s) => s.name.trim().toLowerCase() === cleanName.toLowerCase());
@@ -453,7 +504,7 @@ export async function bulkUpdateProductVariantType(
   if (!typeId || ids.length === 0) return 0;
 
   const targetProducts = productsList.filter(
-    (p) => ids.includes(p.id) && (targetSection ? p.section === targetSection : p.section === 'mugs' || p.section === 'poster')
+    (p) => ids.includes(p.id) && (targetSection ? p.section === targetSection : true)
   );
   let updatedCount = 0;
 
@@ -659,6 +710,7 @@ export async function seedDemoDataToSupabase() {
     await supabase.from('hero_slides').insert({
       image_url: slide.image_url,
       link: slide.link,
+      section: slide.section || 'mugs',
       sort_order: slide.sort_order,
       active: slide.active,
     });

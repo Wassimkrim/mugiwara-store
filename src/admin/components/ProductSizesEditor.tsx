@@ -5,17 +5,18 @@ import ImageUploader from './ImageUploader';
 import NumberInput from './NumberInput';
 import { useAdminToast } from './Toast';
 import { applySizesToProducts } from '../../services/adminService';
-import type { Product, ProductSizeOption } from '../../types/store';
+import type { Product, ProductSection, ProductSizeOption } from '../../types/store';
 
 export interface SizeDraft {
   id: string;
   name: string;
   extra: number;
   in_stock: boolean;
-  image: string;
+  images: string[];
 }
 
 interface ProductSizesEditorProps {
+  section?: ProductSection;
   currentProductId?: string;
   allProducts: Product[];
   frameSizesLibrary: string[];
@@ -26,17 +27,25 @@ interface ProductSizesEditorProps {
 }
 
 let uidCounter = 1;
-export function makeSizeDraft(partial: Partial<SizeDraft> & { name: string }): SizeDraft {
+export function makeSizeDraft(
+  partial: Partial<SizeDraft> & { name: string; image?: string | null }
+): SizeDraft {
+  const imgs = Array.isArray(partial.images)
+    ? partial.images.filter(Boolean)
+    : partial.image
+    ? [partial.image]
+    : [];
   return {
     id: partial.id || `sz-${Date.now()}-${uidCounter++}`,
     name: partial.name,
     extra: Math.max(0, Number(partial.extra) || 0),
     in_stock: partial.in_stock !== false,
-    image: partial.image || '',
+    images: imgs,
   };
 }
 
 export default function ProductSizesEditor({
+  section = 'poster',
   currentProductId,
   allProducts,
   frameSizesLibrary,
@@ -72,7 +81,7 @@ export default function ProductSizesEditor({
     const clean = rawName.trim();
     if (!clean) return;
     if (sizeDrafts.some((s) => s.name.trim().toLowerCase() === clean.toLowerCase())) {
-      showToast('error', `المقاس "${clean}" مضاف مسبقاً لهذا المنتج`);
+      showToast('error', `المتغير "${clean}" مضاف مسبقاً لهذا المنتج`);
       return;
     }
     onChangeSizes((prev) => [...prev, makeSizeDraft({ name: clean })]);
@@ -81,7 +90,7 @@ export default function ProductSizesEditor({
 
   const selectAllLibrarySizes = () => {
     if (frameSizesLibrary.length === 0) {
-      showToast('error', 'لا توجد مقاسات في مكتبة مقاسات الإطارات');
+      showToast('error', 'لا توجد قيم في مكتبة المقاسات والمتغيرات');
       return;
     }
     onChangeSizes((prev) => {
@@ -107,8 +116,8 @@ export default function ProductSizesEditor({
     });
   };
 
-  const otherPosters = allProducts.filter(
-    (p) => p.section === 'poster' && p.id !== currentProductId
+  const otherSectionProducts = allProducts.filter(
+    (p) => p.section === section && p.id !== currentProductId
   );
 
   const handleApplySizesConfirmed = async () => {
@@ -124,13 +133,13 @@ export default function ProductSizesEditor({
     }
     setApplyingBulk(true);
     try {
-      await applySizesToProducts(targetIds, compiled.sizes);
+      await applySizesToProducts(targetIds, compiled.sizes, section);
       await onSaved();
-      showToast('success', `تم تطبيق المقاسات على ${targetIds.length} إطار`);
+      showToast('success', `تم تطبيق المتغيرات على ${targetIds.length} منتج`);
       setShowBulkApply(false);
       setTargetIds([]);
     } catch (e) {
-      showToast('error', e instanceof Error ? e.message : 'تعذر تطبيق المقاسات');
+      showToast('error', e instanceof Error ? e.message : 'تعذر تطبيق المتغيرات');
     } finally {
       setApplyingBulk(false);
       setConfirmBulkOpen(false);
@@ -140,7 +149,9 @@ export default function ProductSizesEditor({
   return (
     <div className="rounded-2xl border border-[#8ED8F8] bg-[#F7FBFE] p-3.5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h4 className="font-arabic text-xs font-bold text-[#1B5870]">المقاسات المتوفرة</h4>
+        <h4 className="font-arabic text-xs font-bold text-[#1B5870]">
+          المتغيرات المتوفرة (أحجام، كتابة أو أرقام)
+        </h4>
         <div className="flex flex-wrap items-center gap-1.5">
           {frameSizesLibrary.length > 0 && (
             <button
@@ -148,7 +159,7 @@ export default function ProductSizesEditor({
               onClick={selectAllLibrarySizes}
               className="rounded-lg bg-white border border-slate-200 px-2.5 py-1 font-arabic text-[11px] text-[#00AEEF] hover:bg-[#EBF7FD] cursor-pointer"
             >
-              تحديد كل المقاسات
+              تحديد من المكتبة
             </button>
           )}
           <button
@@ -161,10 +172,10 @@ export default function ProductSizesEditor({
         </div>
       </div>
 
-      {/* Add free-text size */}
+      {/* Add free-text variable / size / number */}
       <div className="flex flex-wrap items-center gap-2">
         <input
-          dir="ltr"
+          dir="auto"
           type="text"
           value={newSizeName}
           onChange={(e) => setNewSizeName(e.target.value)}
@@ -174,7 +185,7 @@ export default function ProductSizesEditor({
               addSizeByName(newSizeName);
             }
           }}
-          placeholder="مثال: 30x40 cm"
+          placeholder="مثال: 30x40 cm أو 5 قطع أو كتابة مخصصة"
           className="flex-1 min-w-[160px] rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-latin text-xs"
         />
         <button
@@ -202,7 +213,7 @@ export default function ProductSizesEditor({
                 type="button"
                 disabled={added}
                 onClick={() => addSizeByName(libSize)}
-                dir="ltr"
+                dir="auto"
                 className={`rounded-full px-2.5 py-0.5 font-latin text-[11px] border transition ${
                   added
                     ? 'bg-[#00AEEF]/10 border-[#00AEEF] text-[#00AEEF] cursor-default'
@@ -218,11 +229,11 @@ export default function ProductSizesEditor({
 
       {duplicateNames.size > 0 && (
         <p className="rounded-lg bg-red-50 border border-red-200 px-2.5 py-1.5 font-arabic text-[11px] text-red-700">
-          يوجد اسم مقاس مكرر داخل هذا المنتج. يرجى استخدام أسماء فريدة.
+          يوجد اسم متغير مكرر داخل هذا المنتج. يرجى استخدام أسماء فريدة.
         </p>
       )}
 
-      {/* Size rows with drag-to-reorder */}
+      {/* Variable / Size rows with drag-to-reorder */}
       {sizeDrafts.length > 0 && (
         <div className="space-y-2">
           {sizeDrafts.map((sz, idx) => {
@@ -252,12 +263,12 @@ export default function ProductSizesEditor({
                       <GripVertical className="h-4 w-4" />
                     </span>
                     <input
-                      dir="ltr"
+                      dir="auto"
                       type="text"
                       value={sz.name}
                       onChange={(e) => updateRow({ name: e.target.value })}
-                      placeholder="30x40 cm"
-                      className="w-full max-w-[170px] rounded-lg border border-slate-200 px-2.5 py-1 font-latin text-xs text-[#00A3E0] font-bold"
+                      placeholder="30x40 cm أو نص أو رقم"
+                      className="w-full max-w-[190px] rounded-lg border border-slate-200 px-2.5 py-1 font-latin text-xs text-[#00A3E0] font-bold"
                     />
                   </div>
 
@@ -327,7 +338,7 @@ export default function ProductSizesEditor({
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteId(sz.id)}
-                          aria-label="حذف المقاس"
+                          aria-label="حذف المتغير"
                           className="p-1.5 rounded-lg bg-red-50 text-red-600 hover:bg-red-100 cursor-pointer"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -339,11 +350,13 @@ export default function ProductSizesEditor({
 
                 <div className="pt-2 border-t border-slate-100">
                   <ImageUploader
+                    multiple
+                    maxImages={6}
                     folder="products"
-                    label="صورة الإطار بهذا المقاس"
+                    label="صور المنتج في هذا المتغير / المقاس (حتى 6 صور)"
                     ratioHint="مربعة 1:1"
-                    value={sz.image || ''}
-                    onChange={(url) => updateRow({ image: url })}
+                    values={sz.images || []}
+                    onChange={(images) => updateRow({ images })}
                   />
                 </div>
               </div>
@@ -355,10 +368,10 @@ export default function ProductSizesEditor({
       {showBulkApply && (
         <div className="rounded-xl border border-slate-200 p-3 space-y-2 bg-white">
           <p className="font-arabic text-xs font-bold text-slate-700">
-            اختر الإطارات المستهدفة لتطبيق نفس المقاسات وفروق الأسعار (بدون الصور):
+            اختر المنتجات المستهدفة لتطبيق نفس المتغيرات وفروق الأسعار (بدون الصور):
           </p>
           <div className="max-h-40 overflow-y-auto space-y-1">
-            {otherPosters.map((p) => (
+            {otherSectionProducts.map((p) => (
               <label key={p.id} className="flex items-center gap-2 text-xs cursor-pointer">
                 <input
                   type="checkbox"
@@ -389,8 +402,8 @@ export default function ProductSizesEditor({
         open={confirmBulkOpen}
         danger={false}
         loading={applyingBulk}
-        title="تأكيد تطبيق المقاسات"
-        message={`هل تريد نسخ المقاسات وفروق الأسعار الحالية (بدون الصور) إلى ${targetIds.length} إطار؟ سيتم استبدال المقاسات السابقة لهذه المنتجات.`}
+        title="تأكيد تطبيق المتغيرات"
+        message={`هل تريد نسخ المتغيرات وفروق الأسعار الحالية (بدون الصور) إلى ${targetIds.length} منتج؟ سيتم استبدال المتغيرات السابقة لهذه المنتجات.`}
         confirmLabel="تطبيق"
         onCancel={() => setConfirmBulkOpen(false)}
         onConfirm={handleApplySizesConfirmed}
