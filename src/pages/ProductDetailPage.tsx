@@ -19,6 +19,7 @@ import {
   subscribeToSectionChanges,
   trackProductEvent,
 } from '../services/products';
+import { optimizeStorageUrl } from '../lib/media';
 import { SafeRichText } from '../utils/safeRichText';
 import { useProductSeo } from '../lib/seo';
 import { useAppReducedMotion } from '../lib/motion';
@@ -295,6 +296,7 @@ export default function ProductDetailPage() {
   const currency = settings.currency_label || 'DA';
   const safeImgIdx = activeImgIdx < galleryImages.length ? activeImgIdx : 0;
   const activeImage = galleryImages[safeImgIdx] || galleryImages[0] || productImages[0] || '';
+  const optimizedActiveImage = optimizeStorageUrl(activeImage, { width: 900, quality: 80 });
   const hasAvailableSizeIfNeeded = !showSizesRow || Boolean(selectedSizeOption);
   const canOrder = product.in_stock && hasAvailableSizeIfNeeded;
 
@@ -346,23 +348,24 @@ export default function ProductDetailPage() {
             className="relative aspect-square w-full overflow-hidden rounded-[16px] bg-[#7A7A7A] cursor-zoom-in group"
           >
             <AnimatePresence mode="sync" initial={false}>
-              {activeImage ? (
+              {optimizedActiveImage ? (
                 <motion.img
-                  key={activeImage}
-                  src={activeImage}
+                  key={optimizedActiveImage}
+                  src={optimizedActiveImage}
                   alt={product.name}
+                  fetchPriority="high"
                   onLoad={() =>
                     setLoadedImages((prev) =>
-                      prev[activeImage] ? prev : { ...prev, [activeImage]: true }
+                      prev[optimizedActiveImage] ? prev : { ...prev, [optimizedActiveImage]: true }
                     )
                   }
                   onError={() =>
                     setLoadedImages((prev) =>
-                      prev[activeImage] ? prev : { ...prev, [activeImage]: true }
+                      prev[optimizedActiveImage] ? prev : { ...prev, [optimizedActiveImage]: true }
                     )
                   }
                   initial={prefersReducedMotion ? false : { opacity: 0 }}
-                  animate={{ opacity: loadedImages[activeImage] ? 1 : 0 }}
+                  animate={{ opacity: loadedImages[optimizedActiveImage] ? 1 : 0 }}
                   exit={prefersReducedMotion ? undefined : { opacity: 0 }}
                   transition={
                     prefersReducedMotion
@@ -376,7 +379,7 @@ export default function ProductDetailPage() {
               )}
             </AnimatePresence>
 
-            {activeImage && (
+            {optimizedActiveImage && (
               <span className="absolute bottom-3 left-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-xs">
                 <ZoomIn className="h-4 w-4" />
               </span>
@@ -386,6 +389,7 @@ export default function ProductDetailPage() {
           {/* Thumbnails Row (3 slots default, expands cleanly up to 6 for multi-image options) */}
           <div className="mt-2.5 grid grid-cols-3 gap-2 max-w-[270px] sm:max-w-[320px]">
             {thumbSlots.map((thumb, idx) => {
+              const optThumb = optimizeStorageUrl(thumb, { width: 220, quality: 75 });
               const isThumbSelected = Boolean(thumb) && safeImgIdx === idx;
               return (
                 <button
@@ -404,10 +408,12 @@ export default function ProductDetailPage() {
                       : 'border-transparent opacity-85 hover:opacity-100'
                   }`}
                 >
-                  {thumb ? (
+                  {optThumb ? (
                     <img
-                      src={thumb}
+                      src={optThumb}
                       alt={`${product.name} ${idx + 1}`}
+                      loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover"
                     />
                   ) : (

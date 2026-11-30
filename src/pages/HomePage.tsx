@@ -21,6 +21,7 @@ import {
 import { getCanonicalUrl, resolveAbsoluteUrl, usePageSeo } from '../lib/seo';
 import { productMatchesTypeFilter } from '../lib/variants';
 import { MOTION_SPRINGS, useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
+import { optimizeStorageUrl } from '../lib/media';
 import type { Category, Product, ProductType } from '../types/store';
 
 const PAGE_SECTION = 'mugs' as const;
@@ -277,7 +278,7 @@ export default function HomePage() {
                       >
                         {cat.image_url ? (
                           <img
-                            src={cat.image_url}
+                            src={optimizeStorageUrl(cat.image_url, { width: 300, quality: 75 })}
                             alt={cat.name}
                             loading="lazy"
                             decoding="async"

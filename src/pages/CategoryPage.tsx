@@ -31,6 +31,7 @@ import {
 import { useCategorySeo } from '../lib/seo';
 import { MOTION_SPRINGS, useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
 import { getOrderedSectionTypes, productMatchesTypeFilter } from '../lib/variants';
+import { optimizeStorageUrl } from '../lib/media';
 import type {
   Category,
   Product,
@@ -454,7 +455,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
                         >
                           {cat.image_url ? (
                             <img
-                              src={cat.image_url}
+                              src={optimizeStorageUrl(cat.image_url, { width: 300, quality: 75 })}
                               alt={cat.name}
                               loading="lazy"
                               decoding="async"

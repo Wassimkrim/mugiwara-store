@@ -85,8 +85,6 @@ const NAV_GROUPS: NavGroup[] = [
       { path: '/admin/categories', label: 'الأصناف والتصنيفات', icon: FolderTree },
       { path: '/admin/product-types', label: 'أنواع المنتجات', icon: Coffee },
       { path: '/admin/frame-sizes', label: 'المقاسات والمتغيرات', icon: Ruler },
-      { path: '/admin/puzzle', label: 'إطارات سداسية', icon: Hexagon },
-      { path: '/admin/puzzle-hero', label: 'هيرو الإطارات السداسية', icon: ImageIcon },
     ],
   },
   {
