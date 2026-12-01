@@ -47,31 +47,212 @@
       }
     </script>
 
-    <link rel="icon" type="image/webp" href="/assets/aistudio/LOGO_4_7ac904b3.webp" />
-    <link rel="preload" as="image" href="/assets/aistudio/LOGO_4_7ac904b3.webp" fetchpriority="high" />
+    <!-- Network preconnect to database origin -->
+    <link rel="dns-prefetch" href="https://jhfoebxozcmhkoogzqcv.supabase.co" />
+    <link rel="preconnect" href="https://jhfoebxozcmhkoogzqcv.supabase.co" crossorigin />
 
-    <!-- Asynchronous Google Fonts to prevent render blocking -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Self-hosted critical fonts preloaded immediately -->
     <link
-      rel="stylesheet"
-      href="https://fonts.googleapis.com/css2?family=Barlow:wght@800&family=Cairo:wght@400;600;700&display=swap"
-      media="print"
-      onload="this.media='all'"
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/Barlow-ExtraBold.woff2"
+      crossorigin
     />
-    <noscript>
-      <link
-        rel="stylesheet"
-        href="https://fonts.googleapis.com/css2?family=Barlow:wght@800&family=Cairo:wght@400;600;700&display=swap"
-      />
-    </noscript>
+    <link
+      rel="preload"
+      as="font"
+      type="font/woff2"
+      href="/fonts/Cairo-Arabic.woff2"
+      crossorigin
+    />
+
+    <link rel="icon" type="image/webp" href="/assets/aistudio/LOGO_4_7ac904b3.webp" />
+
+    <!-- Pre-paint theme, font variables, splash gate & critical image preloads -->
+    <script>
+      (function () {
+        var DEF_LOGO = '/assets/aistudio/LOGO_4_7ac904b3.webp';
+        var DEF_BG1 = '/assets/aistudio/BACKGROUND_9x16_part_1_93d9a2b9.jpg';
+        var SB_PREFIX = 'https://jhfoebxozcmhkoogzqcv.supabase.co/storage/v1/object/public/';
+
+        function optUrl(u) {
+          if (!u || typeof u !== 'string') return '';
+          var c = u.trim();
+          if (!c) return '';
+          if (c.indexOf(SB_PREFIX) === 0) {
+            return '/sb-storage/' + c.slice(SB_PREFIX.length);
+          }
+          return c;
+        }
+
+        function hexToRgba(hex, alpha) {
+          if (!hex || typeof hex !== 'string') return 'rgba(0, 110, 160, ' + alpha + ')';
+          var clean = hex.replace('#', '').trim();
+          if (clean.length === 3) {
+            clean = clean[0] + clean[0] + clean[1] + clean[1] + clean[2] + clean[2];
+          }
+          if (!/^[0-9a-fA-F]{6}$/.test(clean)) return 'rgba(0, 110, 160, ' + alpha + ')';
+          var r = parseInt(clean.slice(0, 2), 16);
+          var g = parseInt(clean.slice(2, 4), 16);
+          var b = parseInt(clean.slice(4, 6), 16);
+          return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')';
+        }
+
+        try {
+          var isAdmin = window.location && window.location.pathname.indexOf('/admin') === 0;
+          var splashSeen = false;
+          try {
+            splashSeen = Boolean(window.sessionStorage.getItem('mgw_splash_seen'));
+          } catch (e) {}
+
+          if (isAdmin || splashSeen) {
+            var hideCss = document.createElement('style');
+            hideCss.id = 'mgw-hide-native-splash';
+            hideCss.textContent = '#native-splash{display:none!important}';
+            document.head.appendChild(hideCss);
+          }
+
+          var s = null;
+          try {
+            var rawSettings = window.localStorage.getItem('mgw_swr_v1:settings');
+            if (rawSettings) {
+              var parsedS = JSON.parse(rawSettings);
+              if (parsedS && parsedS.d) s = parsedS.d;
+            }
+            if (!s) {
+              var rawSnap = window.localStorage.getItem('mgw_swr_v1:storefront:snapshot');
+              if (rawSnap) {
+                var parsedSnap = JSON.parse(rawSnap);
+                if (parsedSnap && parsedSnap.d && parsedSnap.d.settings) s = parsedSnap.d.settings;
+              }
+            }
+          } catch (e) {}
+
+          var rootStyle = document.documentElement.style;
+          var logoUrl = DEF_LOGO;
+          var bg1Url = DEF_BG1;
+          var bg2Url = DEF_BG1;
+          var storeName = 'MUGIWARA STORE';
+          var bluePrimary = '#00AEEF';
+
+          if (s && typeof s === 'object') {
+            if (s.store_name) storeName = s.store_name;
+            if (s.logo_url) logoUrl = s.logo_url;
+            if (s.bg1_url) bg1Url = s.bg1_url;
+            if (s.bg2_url) bg2Url = s.bg2_url || bg1Url;
+
+            if (s.colors) {
+              var c = s.colors;
+              if (c.blue_primary) {
+                bluePrimary = c.blue_primary;
+                rootStyle.setProperty('--color-blue-primary', c.blue_primary);
+              }
+              if (c.bg_pale) rootStyle.setProperty('--color-bg-pale', c.bg_pale);
+              if (c.red_accent) rootStyle.setProperty('--color-red-accent', c.red_accent);
+              if (c.green_accent) {
+                rootStyle.setProperty('--color-green-accent', c.green_accent);
+                rootStyle.setProperty('--color-green-soft', c.green_accent);
+              }
+              if (c.gray_btn) rootStyle.setProperty('--color-gray-btn', c.gray_btn);
+              if (c.product_title) rootStyle.setProperty('--color-product-title', c.product_title);
+              if (c.section_teal) rootStyle.setProperty('--color-section-teal', c.section_teal);
+              var pillCol = c.header_pill_color || '#006EA0';
+              var pillOp = typeof c.header_pill_opacity === 'number' ? c.header_pill_opacity : 0.2;
+              rootStyle.setProperty('--color-header-pill', hexToRgba(pillCol, pillOp));
+              rootStyle.setProperty(
+                '--color-header-pill-scrolled',
+                hexToRgba(pillCol, Math.min(0.95, pillOp + 0.14))
+              );
+            }
+
+            if (s.fonts) {
+              var lat = s.fonts.latin || {};
+              var arb = s.fonts.arabic || {};
+              var latFam = lat.family || s.fonts.latin_name || 'Barlow';
+              var arbFam = arb.family || s.fonts.arabic_name || 'Abdo Logo';
+              rootStyle.setProperty('--font-latin', '"' + latFam + '", "Barlow Fallback", sans-serif');
+              rootStyle.setProperty('--font-latin-weight', String(lat.weight || 800));
+              rootStyle.setProperty('--font-arabic', '"' + arbFam + '", "Cairo", sans-serif');
+              rootStyle.setProperty('--font-arabic-weight', String(arb.weight || 400));
+              if (typeof arb.scale === 'number') {
+                rootStyle.setProperty('--font-arabic-scale', String(arb.scale));
+              }
+              if (typeof arb.letter_spacing === 'number') {
+                rootStyle.setProperty('--font-arabic-tracking', arb.letter_spacing + 'em');
+              }
+            }
+          }
+
+          try {
+            var localScale = window.localStorage.getItem('mugiwara_font_scale');
+            var scaleVal = localScale ? parseFloat(localScale) : s && typeof s.font_scale === 'number' ? s.font_scale : 1;
+            if (!isNaN(scaleVal)) rootStyle.setProperty('--font-scale', String(scaleVal));
+          } catch (e) {}
+
+          window.__MGW_BOOT_THEME__ = {
+            logoUrl: logoUrl,
+            storeName: storeName,
+            bluePrimary: bluePrimary,
+          };
+
+          function addImgPreload(href, high) {
+            if (!href) return;
+            var link = document.createElement('link');
+            link.rel = 'preload';
+            link.as = 'image';
+            link.href = href;
+            if (high) link.setAttribute('fetchpriority', 'high');
+            document.head.appendChild(link);
+          }
+
+          addImgPreload(logoUrl, true);
+          addImgPreload(optUrl(bg1Url), true);
+          if (bg2Url && bg2Url !== bg1Url && window.innerWidth >= 1024) {
+            addImgPreload(optUrl(bg2Url), false);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="root">
-      <div id="native-splash" style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background-color:#00AEEF;transition:opacity 0.25s ease;">
-        <img src="/assets/aistudio/LOGO_4_7ac904b3.webp" alt="MUGIWARA STORE" fetchpriority="high" style="width:112px;height:112px;object-fit:contain;" />
-        <p style="margin-top:12px;font-family:sans-serif;font-size:20px;letter-spacing:1px;color:#ffffff;font-weight:800;">MUGIWARA STORE</p>
+      <div
+        id="native-splash"
+        style="position:fixed;inset:0;z-index:9999;display:flex;flex-direction:column;align-items:center;justify-content:center;background-color:var(--color-blue-primary,#00AEEF);transition:opacity 0.2s ease;"
+      >
+        <img
+          id="native-splash-logo"
+          src="/assets/aistudio/LOGO_4_7ac904b3.webp"
+          alt="MUGIWARA STORE"
+          width="112"
+          height="112"
+          fetchpriority="high"
+          style="width:112px;height:112px;object-fit:contain;"
+        />
+        <p
+          id="native-splash-name"
+          style="margin-top:12px;font-family:var(--font-latin,'Barlow','Barlow Fallback',sans-serif);font-size:20px;letter-spacing:1px;color:#ffffff;font-weight:800;"
+        >
+          MUGIWARA STORE
+        </p>
       </div>
+      <script>
+        (function () {
+          try {
+            var meta = window.__MGW_BOOT_THEME__;
+            if (!meta) return;
+            var logo = document.getElementById('native-splash-logo');
+            var nameEl = document.getElementById('native-splash-name');
+            if (logo && meta.logoUrl && logo.getAttribute('src') !== meta.logoUrl) {
+              logo.setAttribute('src', meta.logoUrl);
+            }
+            if (nameEl && meta.storeName) {
+              nameEl.textContent = meta.storeName;
+            }
+          } catch (e) {}
+        })();
+      </script>
     </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

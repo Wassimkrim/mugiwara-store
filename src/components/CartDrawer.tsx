@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { X, Plus, Minus, Trash2, ShoppingBag, Pencil } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useStore } from '../context/StoreContext';
@@ -169,7 +169,7 @@ export default function CartDrawer() {
       {isCartOpen && (
         <div className="fixed inset-0 z-50 flex justify-end">
           {/* Backdrop */}
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -178,7 +178,7 @@ export default function CartDrawer() {
           />
 
           {/* Drawer */}
-          <motion.aside
+          <m.aside
             dir="rtl"
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
@@ -293,7 +293,7 @@ export default function CartDrawer() {
                               <span> ({info.pricing.customCount} خاصة)</span>
                             )}
                           </p>
-                          <p dir="ltr" className="font-latin text-sm text-black mt-0.5 text-right tabular-nums">
+                          <p dir="ltr" className="font-latin text-base font-extrabold text-black mt-0.5 text-right tabular-nums">
                             {info.pricing.finalTotal} {currency}
                           </p>
 
@@ -361,14 +361,30 @@ export default function CartDrawer() {
                       key={`${product.id}-${color || ''}-${type_id || ''}-${size || ''}`}
                       className="flex items-center gap-3 rounded-2xl bg-white p-2.5 shadow-xs border border-[#8ED8F8]/30"
                     >
-                      <div className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-[#7A7A7A]">
-                        {itemImage ? (
-                          <img
-                            src={itemImage}
-                            alt={product.name}
-                            className="h-full w-full object-cover"
-                          />
-                        ) : null}
+                      <div
+                        className={`h-16 w-16 shrink-0 overflow-hidden rounded-xl ${
+                          product.section === 'puzzle' ? 'bg-[#EBF7FD] p-1' : 'bg-[#7A7A7A]'
+                        }`}
+                      >
+                        <div
+                          className="h-full w-full overflow-hidden bg-[#7A7A7A]"
+                          style={
+                            product.section === 'puzzle'
+                              ? {
+                                  clipPath:
+                                    'polygon(50% 2%, 93.3% 26%, 93.3% 74%, 50% 98%, 6.7% 74%, 6.7% 26%)',
+                                }
+                              : undefined
+                          }
+                        >
+                          {itemImage ? (
+                            <img
+                              src={itemImage}
+                              alt={product.name}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : null}
+                        </div>
                       </div>
 
                       <div className="min-w-0 flex-1">
@@ -395,7 +411,7 @@ export default function CartDrawer() {
                             </span>
                           </div>
                         )}
-                        <p dir="ltr" className="font-latin text-sm text-black mt-0.5 text-right tabular-nums">
+                        <p dir="ltr" className="font-latin text-base font-extrabold text-black mt-0.5 text-right tabular-nums">
                           {unitPrice * qty} {currency}
                         </p>
 
@@ -441,7 +457,7 @@ export default function CartDrawer() {
               <div className="border-t border-slate-100 bg-white p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="font-arabic text-base text-slate-600">المجموع الفرعي:</span>
-                  <span dir="ltr" className="font-latin text-lg text-black tabular-nums">
+                  <span dir="ltr" className="font-latin text-xl font-extrabold text-black tabular-nums">
                     {liveSubtotal} {currency}
                   </span>
                 </div>
@@ -458,7 +474,7 @@ export default function CartDrawer() {
                 </button>
               </div>
             )}
-          </motion.aside>
+          </m.aside>
         </div>
       )}
     </AnimatePresence>

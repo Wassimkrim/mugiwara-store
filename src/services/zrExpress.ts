@@ -16,7 +16,9 @@ export interface ZrExpressShipmentResult {
 export async function createZrExpressShipment(
   order: Order
 ): Promise<ZrExpressShipmentResult> {
-  console.info('[ZR EXPRESS placeholder] Ready to dispatch order:', order.order_number);
+  if (import.meta.env.DEV) {
+    console.info('[ZR EXPRESS placeholder] Ready to dispatch order:', order.order_number);
+  }
   return {
     success: false,
     message:

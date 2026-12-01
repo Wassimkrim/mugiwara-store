@@ -1,11 +1,13 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useStore } from '../context/StoreContext';
+import { isAbortError, stableHash } from '../lib/cache';
 import { optimizeStorageUrl } from '../lib/media';
 import { useAppReducedMotion } from '../lib/motion';
 import {
   fetchSectionHeroSlides,
+  getCachedSectionHeroSlides,
   subscribeToSectionHeroSlides,
 } from '../services/products';
 import type { HeroSlide, SectionKey } from '../types/store';
@@ -18,27 +20,59 @@ export default function HeroBanner({ section }: HeroBannerProps) {
   const { settings } = useStore();
   const prefersReducedMotion = useAppReducedMotion();
 
-  const [slides, setSlides] = useState<HeroSlide[]>([]);
+  const [slides, setSlides] = useState<HeroSlide[]>(
+    () => getCachedSectionHeroSlides(section) || []
+  );
+  const slidesHashRef = useRef<string>(
+    (() => {
+      const initial = getCachedSectionHeroSlides(section);
+      return initial ? stableHash(initial) : '';
+    })()
+  );
+  const lastSectionRef = useRef<SectionKey>(section);
+
   const [slideIdx, setSlideIdx] = useState(0);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
-  const loadSlides = useCallback(async () => {
-    try {
-      const rows = await fetchSectionHeroSlides(section);
-      setSlides(rows);
-    } catch {
-      // Keep current slides on transient error
-    }
-  }, [section]);
+  const loadSlides = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const rows = await fetchSectionHeroSlides(section, signal);
+        if (signal?.aborted) return;
+        const nextHash = stableHash(rows);
+        if (nextHash !== slidesHashRef.current) {
+          slidesHashRef.current = nextHash;
+          setSlides(rows);
+        }
+      } catch (err) {
+        if (isAbortError(err)) return;
+        // Keep current slides on transient error
+      }
+    },
+    [section]
+  );
 
   useEffect(() => {
-    setSlideIdx(0);
-    setSlides([]);
-    void loadSlides();
+    const controller = new AbortController();
+    if (lastSectionRef.current !== section) {
+      lastSectionRef.current = section;
+      const cached = getCachedSectionHeroSlides(section) || [];
+      const cachedHash = stableHash(cached);
+      if (cachedHash !== slidesHashRef.current) {
+        slidesHashRef.current = cachedHash;
+        setSlides(cached);
+      }
+      setSlideIdx(0);
+    }
+
+    void loadSlides(controller.signal);
     const unsubscribe = subscribeToSectionHeroSlides(section, () => {
       void loadSlides();
     });
-    return unsubscribe;
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
   }, [section, loadSlides]);
 
   const sectionCfg = settings.hero_config?.[section];
@@ -110,7 +144,7 @@ export default function HeroBanner({ section }: HeroBannerProps) {
       className="relative w-screen left-1/2 -translate-x-1/2 overflow-hidden bg-white aspect-[2/1] lg:aspect-auto lg:h-[400px] xl:h-[460px]"
     >
       {activeHeroSlides.length > 0 ? (
-        <motion.div
+        <m.div
           className="flex h-full w-full"
           animate={{ x: `-${slideIdx * 100}%` }}
           transition={{
@@ -125,7 +159,10 @@ export default function HeroBanner({ section }: HeroBannerProps) {
                   <img
                     src={optimizeStorageUrl(slide.image_url, { width: 1600, quality: 80 })}
                     alt={settings.store_name || 'MUGIWARA STORE'}
+                    width={1600}
+                    height={800}
                     loading={sIdx === 0 ? 'eager' : 'lazy'}
+                    decoding={sIdx === 0 ? 'sync' : 'async'}
                     {...(sIdx === 0 ? { fetchPriority: 'high' } : {})}
                     className="h-full w-full object-cover object-center"
                   />
@@ -139,7 +176,7 @@ export default function HeroBanner({ section }: HeroBannerProps) {
               )}
             </div>
           ))}
-        </motion.div>
+        </m.div>
       ) : (
         <div className="h-full w-full bg-white" />
       )}

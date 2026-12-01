@@ -8,7 +8,7 @@ import {
   Plus,
   X,
 } from 'lucide-react';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { useStore } from '../../context/StoreContext';
 import { validatePuzzleImageFile } from './puzzleLayout';
 
@@ -111,7 +111,7 @@ export default function CustomHexWhatsAppModal({
     <AnimatePresence>
       {open && (
         <div className="fixed inset-0 z-50 flex items-end lg:items-center justify-center p-0 lg:p-4">
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -119,7 +119,7 @@ export default function CustomHexWhatsAppModal({
             className="fixed inset-0 bg-black/55 backdrop-blur-xs"
           />
 
-          <motion.div
+          <m.div
             dir="rtl"
             initial={{ y: '100%', opacity: 0.6 }}
             animate={{ y: 0, opacity: 1 }}
@@ -297,7 +297,7 @@ export default function CustomHexWhatsAppModal({
                 </button>
               )}
             </div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>

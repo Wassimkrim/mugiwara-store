@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { isAbortError, isNetworkError } from '../lib/cache';
 
 export interface CommuneItem {
   id: number;
@@ -41,11 +42,17 @@ export async function fetchCommunesByWilaya(wilayaCode: number): Promise<FetchCo
     .limit(500);
 
   if (error) {
-    console.error('[Supabase communes Error]', {
-      code: error.code,
-      message: error.message,
-      wilaya_code: code,
-    });
+    if (!isAbortError(error)) {
+      if (isNetworkError(error)) {
+        console.warn('[Supabase communes network fallback]', error.message);
+      } else {
+        console.error('[Supabase communes Error]', {
+          code: error.code,
+          message: error.message,
+          wilaya_code: code,
+        });
+      }
+    }
     return {
       communes: [],
       error: { message: error.message, code: error.code },

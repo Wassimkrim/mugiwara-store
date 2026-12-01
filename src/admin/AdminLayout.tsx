@@ -35,6 +35,7 @@ import {
   checkCurrentAdminSession,
   fetchAllAdminData,
 } from '../services/adminService';
+import { invalidateStorefrontCache } from '../services/storeService';
 import { invalidateSectionCache } from '../services/products';
 import type {
   Category,
@@ -107,7 +108,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'التوصيل والطلبات',
     items: [
       { path: '/admin/orders', label: 'الطلبات', icon: ShoppingBag },
-      { path: '/admin/delivery', label: 'أسعار التوصيل', icon: Truck },
+      { path: '/admin/delivery', label: 'التوصيل ومكاتب ZR', icon: Truck },
       { path: '/admin/communes', label: 'البلديات', icon: MapPin },
     ],
   },
@@ -164,6 +165,7 @@ function AdminShellInner() {
   const refreshAll = useCallback(async () => {
     setLoadingData(true);
     try {
+      invalidateStorefrontCache();
       invalidateSectionCache('mugs');
       invalidateSectionCache('poster');
       invalidateSectionCache('puzzle');
@@ -524,7 +526,7 @@ function AdminShellInner() {
               />
               <Route
                 path="delivery"
-                element={<DeliveryPage rates={data.deliveryRates} onRefresh={refreshAll} />}
+                element={<DeliveryPage rates={data.deliveryRates} settings={settings} onRefresh={refreshAll} />}
               />
               <Route
                 path="communes"

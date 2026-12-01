@@ -1,6 +1,7 @@
 export type SectionKey = 'mugs' | 'poster' | 'puzzle';
 export type ProductSection = SectionKey;
 export type DeliveryType = 'home' | 'desk';
+export type WilayaDeliveryMode = 'both' | 'home_only' | 'desk_only';
 export type OrderStatus =
   | 'new'
   | 'confirmed'
@@ -138,6 +139,16 @@ export interface DeliveryRate {
   home_price: number;
   desk_price: number;
   enabled: boolean;
+}
+
+export interface ZrOffice {
+  id: string;
+  wilaya_code: number;
+  commune: string;
+  name: string;
+  address?: string;
+  phone?: string;
+  active: boolean;
 }
 
 export type CouponType = 'percent' | 'fixed' | 'free_shipping';
@@ -309,6 +320,8 @@ export interface StoreSettings {
   puzzle_config?: PuzzleConfig;
   frame_sizes?: string[];
   font_scale?: number;
+  wilaya_delivery_modes?: Record<string, WilayaDeliveryMode>;
+  zr_offices?: ZrOffice[];
   interface_texts: {
     categories_title: string;
     products_title: string;

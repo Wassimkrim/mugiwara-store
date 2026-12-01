@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import {
   MAX_STAGGER_ITEMS,
   MOTION_DURATIONS,
@@ -39,7 +39,7 @@ export function StaggerItem({
   }
 
   return (
-    <motion.div
+    <m.div
       initial={reduced ? { opacity: 0 } : { opacity: 0, y: distance }}
       whileInView={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
       viewport={VIEWPORT_ONCE}
@@ -51,7 +51,7 @@ export function StaggerItem({
       className={className}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }
 

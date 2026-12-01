@@ -26,6 +26,8 @@ import type {
   SectionItem,
   StoreSettings,
   SubFilter,
+  WilayaDeliveryMode,
+  ZrOffice,
 } from '../types/store';
 import { convertImageToWebP } from '../utils/imageWebp';
 import { setAdminTrackingBypass } from './products';
@@ -109,7 +111,10 @@ export async function adminSignOut() {
 }
 
 export async function uploadSiteImage(file: File, folder = 'general'): Promise<string> {
-  const webp = await convertImageToWebP(file, 1600, 0.82);
+  const isLargeBanner = folder === 'hero' || folder === 'backgrounds';
+  const maxDimension = isLargeBanner ? 1600 : 1000;
+  const quality = isLargeBanner ? 0.8 : 0.78;
+  const webp = await convertImageToWebP(file, maxDimension, quality);
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
   const { error } = await supabase.storage
     .from('site-images')
@@ -620,6 +625,16 @@ export async function savePuzzleConfig(config: PuzzleConfig) {
 export async function saveFrameSizes(sizes: string[]) {
   const cleaned = sizes.map((s) => s.trim()).filter(Boolean);
   await saveSettingKey('frame_sizes', cleaned);
+}
+
+export async function saveWilayaDeliveryModes(
+  modes: Record<string, WilayaDeliveryMode>
+) {
+  await saveSettingKey('wilaya_delivery_modes', modes);
+}
+
+export async function saveZrOffices(offices: ZrOffice[]) {
+  await saveSettingKey('zr_offices', offices);
 }
 
 export async function seedDemoDataToSupabase() {

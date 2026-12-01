@@ -1,8 +1,21 @@
-import { AnimatePresence, motion } from 'motion/react';
+import { Suspense, lazy } from 'react';
+import { AnimatePresence, m } from 'motion/react';
 import { X } from 'lucide-react';
 import { useStore } from '../context/StoreContext';
 import { useCart } from '../context/CartContext';
-import OrderFormSection from './OrderFormSection';
+import { useDelayedFlag } from '../lib/useDelayedFlag';
+
+const OrderFormSection = lazy(() => import('./OrderFormSection'));
+
+function OrderModalFallback() {
+  const showSpinner = useDelayedFlag(true, 150);
+  if (!showSpinner) return <div className="min-h-[260px]" />;
+  return (
+    <div className="min-h-[260px] flex items-center justify-center">
+      <div className="h-7 w-7 rounded-full border-[3px] border-[#00AEEF]/30 border-t-[#00AEEF] animate-spin" />
+    </div>
+  );
+}
 
 export default function OrderModal() {
   const { orderModal, closeOrderModal } = useStore();
@@ -13,7 +26,7 @@ export default function OrderModal() {
       {orderModal.open && (
         <div className="fixed inset-0 z-50 flex items-end lg:items-center justify-center p-0 lg:p-4">
           {/* Backdrop */}
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -22,7 +35,7 @@ export default function OrderModal() {
           />
 
           {/* Modal / Bottom Sheet */}
-          <motion.div
+          <m.div
             initial={{ y: '100%', opacity: 0.6 }}
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: '100%', opacity: 0 }}
@@ -47,14 +60,16 @@ export default function OrderModal() {
             </div>
 
             <div className="p-4 sm:p-5">
-              <OrderFormSection
-                items={orderModal.items}
-                allowQtyEdit={Boolean(orderModal.singleProduct)}
-                onSuccessClearCart={!orderModal.isDirectOrder ? clearCart : undefined}
-                onClose={closeOrderModal}
-              />
+              <Suspense fallback={<OrderModalFallback />}>
+                <OrderFormSection
+                  items={orderModal.items}
+                  allowQtyEdit={Boolean(orderModal.singleProduct)}
+                  onSuccessClearCart={!orderModal.isDirectOrder ? clearCart : undefined}
+                  onClose={closeOrderModal}
+                />
+              </Suspense>
             </div>
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>

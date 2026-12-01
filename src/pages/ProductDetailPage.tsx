@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import { X, ZoomIn } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import ProductCard, { computeDiscountPercent } from '../components/ProductCard';
@@ -14,15 +14,20 @@ import { useCart } from '../context/CartContext';
 import {
   fetchMayYouLikeProducts,
   fetchSectionProductTypes,
+  getCachedProductById,
+  getCachedSectionProducts,
+  getCachedSectionProductTypes,
   getProductById,
   guardSectionProducts,
   subscribeToSectionChanges,
   trackProductEvent,
 } from '../services/products';
+import { isAbortError, stableHash } from '../lib/cache';
 import { optimizeStorageUrl } from '../lib/media';
 import { SafeRichText } from '../utils/safeRichText';
 import { useProductSeo } from '../lib/seo';
 import { useAppReducedMotion } from '../lib/motion';
+import { useDelayedFlag } from '../lib/useDelayedFlag';
 import {
   getAvailableProductSizes,
   getOptionImages,
@@ -34,17 +39,65 @@ import type { Product, ProductType } from '../types/store';
 
 type GallerySource = 'type' | 'size' | 'product';
 
+const HEXAGON_CLIP_PATH =
+  'polygon(50% 2%, 93.3% 26%, 93.3% 74%, 50% 98%, 6.7% 74%, 6.7% 26%)';
+
+function readCachedProductSnapshot(id?: string): {
+  product: Product | null;
+  sectionProductTypes: ProductType[];
+  relatedProducts: Product[];
+  hasWarmCache: boolean;
+} {
+  if (!id) {
+    return { product: null, sectionProductTypes: [], relatedProducts: [], hasWarmCache: false };
+  }
+  const found = getCachedProductById(id);
+  if (!found || found.active === false) {
+    return { product: null, sectionProductTypes: [], relatedProducts: [], hasWarmCache: false };
+  }
+  const types = getCachedSectionProductTypes(found.section);
+  const secProds = getCachedSectionProducts(found.section) || [];
+  const eligible = guardSectionProducts(secProds, found.section).filter((p) => p.id !== found.id);
+  const sameCategory = eligible.filter((p) => p.category_id === found.category_id);
+  const related =
+    sameCategory.length >= 9
+      ? sameCategory
+      : [...sameCategory, ...eligible.filter((p) => p.category_id !== found.category_id).slice(0, Math.max(0, 9 - sameCategory.length))];
+  return {
+    product: found,
+    sectionProductTypes: types,
+    relatedProducts: related,
+    hasWarmCache: true,
+  };
+}
+
 export default function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { settings, openSingleProductOrder, cartIconRef } = useStore();
+  const { settings, bootSplashActive, openSingleProductOrder, cartIconRef } = useStore();
   const { addToCart } = useCart();
   const prefersReducedMotion = useAppReducedMotion();
 
-  const [product, setProduct] = useState<Product | null>(null);
-  const [loadingProduct, setLoadingProduct] = useState(true);
-  const [sectionProductTypes, setSectionProductTypes] = useState<ProductType[]>([]);
-  const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
+  const initialSnapRef = React.useRef<ReturnType<typeof readCachedProductSnapshot> | null>(null);
+  if (initialSnapRef.current === null) {
+    initialSnapRef.current = readCachedProductSnapshot(id);
+  }
+
+  const [product, setProduct] = useState<Product | null>(initialSnapRef.current.product);
+  const [loadingProduct, setLoadingProduct] = useState(!initialSnapRef.current.hasWarmCache);
+  const [sectionProductTypes, setSectionProductTypes] = useState<ProductType[]>(
+    initialSnapRef.current.sectionProductTypes
+  );
+  const [relatedProducts, setRelatedProducts] = useState<Product[]>(
+    initialSnapRef.current.relatedProducts
+  );
+
+  const hashesRef = React.useRef({
+    product: stableHash(initialSnapRef.current.product),
+    types: stableHash(initialSnapRef.current.sectionProductTypes),
+    related: stableHash(initialSnapRef.current.relatedProducts),
+  });
+  const lastRouteIdRef = React.useRef<string | undefined>(id);
 
   const [activeImgIdx, setActiveImgIdx] = useState(0);
   const [activeGallerySource, setActiveGallerySource] = useState<GallerySource>('product');
@@ -56,50 +109,140 @@ export default function ProductDetailPage() {
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
   const lastInitProductIdRef = React.useRef<string | null>(null);
+  const showProductSkeleton = useDelayedFlag(!bootSplashActive && loadingProduct, 150);
 
-  const loadProductData = useCallback(async () => {
-    if (!id) {
-      setProduct(null);
-      setSectionProductTypes([]);
-      setRelatedProducts([]);
-      setLoadingProduct(false);
-      return;
-    }
+  const applyProductSnapshot = useCallback(
+    (next: { product: Product | null; types: ProductType[]; related: Product[] }) => {
+      const hProd = stableHash(next.product);
+      if (hProd !== hashesRef.current.product) {
+        hashesRef.current.product = hProd;
+        setProduct(next.product);
+      }
+      const hTypes = stableHash(next.types);
+      if (hTypes !== hashesRef.current.types) {
+        hashesRef.current.types = hTypes;
+        setSectionProductTypes(next.types);
+      }
+      const hRel = stableHash(next.related);
+      if (hRel !== hashesRef.current.related) {
+        hashesRef.current.related = hRel;
+        setRelatedProducts(next.related);
+      }
+    },
+    []
+  );
 
-    try {
-      const found = await getProductById(id);
-      if (!found || found.active === false) {
-        setProduct(null);
-        setSectionProductTypes([]);
-        setRelatedProducts([]);
+  const loadProductData = useCallback(
+    async (signal?: AbortSignal) => {
+      if (!id) {
+        if (!signal?.aborted) {
+          applyProductSnapshot({ product: null, types: [], related: [] });
+          setLoadingProduct(false);
+        }
         return;
       }
 
-      setProduct(found);
-      const [types, related] = await Promise.all([
-        fetchSectionProductTypes(found.section),
-        fetchMayYouLikeProducts({
-          section: found.section,
-          categoryId: found.category_id,
-          excludeProductId: found.id,
-          limit: 9,
-        }),
-      ]);
-      setSectionProductTypes(types);
-      setRelatedProducts(guardSectionProducts(related, found.section));
-    } catch {
-      // Keep current state on transient errors
-    } finally {
-      setLoadingProduct(false);
-    }
-  }, [id]);
+      try {
+        const cached = getCachedProductById(id);
+        if (cached && cached.active !== false) {
+          const [found, types, related] = await Promise.all([
+            getProductById(id, signal),
+            fetchSectionProductTypes(cached.section, signal),
+            fetchMayYouLikeProducts({
+              section: cached.section,
+              categoryId: cached.category_id,
+              excludeProductId: cached.id,
+              limit: 9,
+              signal,
+            }),
+          ]);
+          if (signal?.aborted) return;
+          if (!found || found.active === false) {
+            applyProductSnapshot({ product: null, types: [], related: [] });
+            return;
+          }
+          if (found.section === cached.section && found.category_id === cached.category_id) {
+            applyProductSnapshot({
+              product: found,
+              types,
+              related: guardSectionProducts(related, found.section),
+            });
+            return;
+          }
+          const [nextTypes, nextRelated] = await Promise.all([
+            fetchSectionProductTypes(found.section, signal),
+            fetchMayYouLikeProducts({
+              section: found.section,
+              categoryId: found.category_id,
+              excludeProductId: found.id,
+              limit: 9,
+              signal,
+            }),
+          ]);
+          if (signal?.aborted) return;
+          applyProductSnapshot({
+            product: found,
+            types: nextTypes,
+            related: guardSectionProducts(nextRelated, found.section),
+          });
+          return;
+        }
+
+        const found = await getProductById(id, signal);
+        if (signal?.aborted) return;
+        if (!found || found.active === false) {
+          applyProductSnapshot({ product: null, types: [], related: [] });
+          return;
+        }
+
+        const [types, related] = await Promise.all([
+          fetchSectionProductTypes(found.section, signal),
+          fetchMayYouLikeProducts({
+            section: found.section,
+            categoryId: found.category_id,
+            excludeProductId: found.id,
+            limit: 9,
+            signal,
+          }),
+        ]);
+        if (signal?.aborted) return;
+
+        applyProductSnapshot({
+          product: found,
+          types,
+          related: guardSectionProducts(related, found.section),
+        });
+      } catch (err) {
+        if (isAbortError(err)) return;
+        // Keep current state on transient errors
+      } finally {
+        if (!signal?.aborted) {
+          setLoadingProduct(false);
+        }
+      }
+    },
+    [id, applyProductSnapshot]
+  );
 
   useEffect(() => {
-    lastInitProductIdRef.current = null;
-    setLoadingProduct(true);
-    setRelatedLimit(10);
-    void loadProductData();
-  }, [loadProductData]);
+    const controller = new AbortController();
+    if (lastRouteIdRef.current !== id) {
+      lastRouteIdRef.current = id;
+      lastInitProductIdRef.current = null;
+      const snap = readCachedProductSnapshot(id);
+      applyProductSnapshot({
+        product: snap.product,
+        types: snap.sectionProductTypes,
+        related: snap.relatedProducts,
+      });
+      setLoadingProduct(!snap.hasWarmCache);
+      setRelatedLimit(10);
+    }
+    void loadProductData(controller.signal);
+    return () => {
+      controller.abort();
+    };
+  }, [id, loadProductData, applyProductSnapshot]);
 
   useEffect(() => {
     if (!product?.section) return;
@@ -262,9 +405,13 @@ export default function ProductDetailPage() {
   if (loadingProduct) {
     return (
       <PageShell mirrorBg>
-        <div className="mt-2">
-          <ProductGridSkeleton count={5} />
-        </div>
+        {showProductSkeleton ? (
+          <div className="mt-2">
+            <ProductGridSkeleton count={5} />
+          </div>
+        ) : (
+          <div className="min-h-[420px]" aria-hidden="true" />
+        )}
       </PageShell>
     );
   }
@@ -345,39 +492,59 @@ export default function ProductDetailPage() {
             onClick={() => activeImage && setZoomOpen(true)}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
-            className="relative aspect-square w-full overflow-hidden rounded-[16px] bg-[#7A7A7A] cursor-zoom-in group"
+            className={`relative aspect-square w-full overflow-hidden rounded-[16px] cursor-zoom-in group ${
+              product.section === 'puzzle' ? 'bg-[#EBF7FD] p-4 sm:p-6' : 'bg-[#7A7A7A]'
+            }`}
           >
-            <AnimatePresence mode="sync" initial={false}>
-              {optimizedActiveImage ? (
-                <motion.img
-                  key={optimizedActiveImage}
-                  src={optimizedActiveImage}
-                  alt={product.name}
-                  fetchPriority="high"
-                  onLoad={() =>
-                    setLoadedImages((prev) =>
-                      prev[optimizedActiveImage] ? prev : { ...prev, [optimizedActiveImage]: true }
-                    )
-                  }
-                  onError={() =>
-                    setLoadedImages((prev) =>
-                      prev[optimizedActiveImage] ? prev : { ...prev, [optimizedActiveImage]: true }
-                    )
-                  }
-                  initial={prefersReducedMotion ? false : { opacity: 0 }}
-                  animate={{ opacity: loadedImages[optimizedActiveImage] ? 1 : 0 }}
-                  exit={prefersReducedMotion ? undefined : { opacity: 0 }}
-                  transition={
-                    prefersReducedMotion
-                      ? { duration: 0 }
-                      : { duration: 0.2, ease: 'easeInOut' }
-                  }
-                  className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
-                />
-              ) : (
-                <div className="h-full w-full bg-[#7A7A7A]" aria-hidden="true" />
-              )}
-            </AnimatePresence>
+            <div
+              className="relative h-full w-full"
+              style={
+                product.section === 'puzzle'
+                  ? { filter: 'drop-shadow(0 6px 16px rgba(0, 110, 160, 0.2))' }
+                  : undefined
+              }
+            >
+              <div
+                className="relative h-full w-full overflow-hidden bg-[#7A7A7A]"
+                style={product.section === 'puzzle' ? { clipPath: HEXAGON_CLIP_PATH } : undefined}
+              >
+                <AnimatePresence mode="sync" initial={false}>
+                  {optimizedActiveImage ? (
+                    <m.img
+                      key={optimizedActiveImage}
+                      src={optimizedActiveImage}
+                      alt={product.name}
+                      width={800}
+                      height={800}
+                      loading="eager"
+                      decoding="async"
+                      fetchPriority="high"
+                      onLoad={() =>
+                        setLoadedImages((prev) =>
+                          prev[optimizedActiveImage] ? prev : { ...prev, [optimizedActiveImage]: true }
+                        )
+                      }
+                      onError={() =>
+                        setLoadedImages((prev) =>
+                          prev[optimizedActiveImage] ? prev : { ...prev, [optimizedActiveImage]: true }
+                        )
+                      }
+                      initial={prefersReducedMotion ? false : { opacity: 0 }}
+                      animate={{ opacity: loadedImages[optimizedActiveImage] ? 1 : 0 }}
+                      exit={prefersReducedMotion ? undefined : { opacity: 0 }}
+                      transition={
+                        prefersReducedMotion
+                          ? { duration: 0 }
+                          : { duration: 0.2, ease: 'easeInOut' }
+                      }
+                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="h-full w-full bg-[#7A7A7A]" aria-hidden="true" />
+                  )}
+                </AnimatePresence>
+              </div>
+            </div>
 
             {optimizedActiveImage && (
               <span className="absolute bottom-3 left-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-xs">
@@ -391,6 +558,7 @@ export default function ProductDetailPage() {
             {thumbSlots.map((thumb, idx) => {
               const optThumb = optimizeStorageUrl(thumb, { width: 220, quality: 75 });
               const isThumbSelected = Boolean(thumb) && safeImgIdx === idx;
+              const isPuzzleProd = product.section === 'puzzle';
               return (
                 <button
                   key={`${thumb || 'empty'}-${idx}`}
@@ -400,7 +568,9 @@ export default function ProductDetailPage() {
                     if (thumb) setActiveImgIdx(idx);
                   }}
                   aria-label={`View image ${idx + 1}`}
-                  className={`aspect-square overflow-hidden rounded-[8px] bg-black border-2 transition-all ${
+                  className={`aspect-square overflow-hidden rounded-[8px] border-2 transition-all ${
+                    isPuzzleProd ? 'bg-[#EBF7FD] p-1' : 'bg-black'
+                  } ${
                     thumb ? 'cursor-pointer' : 'cursor-default'
                   } ${
                     isThumbSelected
@@ -408,17 +578,24 @@ export default function ProductDetailPage() {
                       : 'border-transparent opacity-85 hover:opacity-100'
                   }`}
                 >
-                  {optThumb ? (
-                    <img
-                      src={optThumb}
-                      alt={`${product.name} ${idx + 1}`}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="h-full w-full bg-black" aria-hidden="true" />
-                  )}
+                  <div
+                    className={`h-full w-full overflow-hidden ${isPuzzleProd ? 'bg-slate-200' : 'bg-black'}`}
+                    style={isPuzzleProd ? { clipPath: HEXAGON_CLIP_PATH } : undefined}
+                  >
+                    {optThumb ? (
+                      <img
+                        src={optThumb}
+                        alt={`${product.name} ${idx + 1}`}
+                        width={180}
+                        height={180}
+                        loading="lazy"
+                        decoding="async"
+                        className="h-full w-full object-cover"
+                      />
+                    ) : (
+                      <div className="h-full w-full bg-black" aria-hidden="true" />
+                    )}
+                  </div>
                 </button>
               );
             })}
@@ -434,23 +611,23 @@ export default function ProductDetailPage() {
             </h1>
 
             <div className="mt-1 flex items-center justify-between gap-2">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
+              <AnimatePresence mode="popLayout" initial={false}>
+                <m.div
                   key={displayedPrice}
                   initial={prefersReducedMotion ? false : { opacity: 0.45, y: -4, scale: 0.98 }}
                   animate={{ opacity: 1, y: 0, scale: 1 }}
                   exit={prefersReducedMotion ? undefined : { opacity: 0.45, y: 4, scale: 0.98 }}
-                  transition={{ duration: 0.16, ease: 'easeOut' }}
+                  transition={{ duration: 0.14, ease: 'easeOut' }}
                 >
-                  <p className="font-latin text-2xl sm:text-3xl text-black leading-none tabular-nums">
+                  <p className="font-latin text-[28px] sm:text-4xl font-extrabold text-black leading-none tabular-nums">
                     {displayedPrice} {currency}
                   </p>
                   {displayedOldPrice && (
-                    <p className="font-latin text-xs sm:text-sm text-slate-500 line-through mt-0.5 tabular-nums">
+                    <p className="font-latin text-sm sm:text-base font-bold text-slate-500 line-through mt-1 tabular-nums">
                       {displayedOldPrice} {currency}
                     </p>
                   )}
-                </motion.div>
+                </m.div>
               </AnimatePresence>
 
               {discount > 0 && (
@@ -609,10 +786,11 @@ export default function ProductDetailPage() {
       {/* Fullscreen Image Zoom Lightbox */}
       <AnimatePresence>
         {zoomOpen && activeImage && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
             onClick={() => setZoomOpen(false)}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4"
           >
@@ -624,12 +802,35 @@ export default function ProductDetailPage() {
             >
               <X className="h-6 w-6" />
             </button>
-            <img
-              src={activeImage}
-              alt={product.name}
-              className="max-h-[88vh] max-w-full rounded-2xl object-contain"
-            />
-          </motion.div>
+            {product.section === 'puzzle' ? (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                style={{ filter: 'drop-shadow(0 10px 28px rgba(0, 0, 0, 0.5))' }}
+                className="aspect-square w-[min(85vw,85vh)] flex items-center justify-center"
+              >
+                <div
+                  style={{ clipPath: HEXAGON_CLIP_PATH }}
+                  className="h-full w-full overflow-hidden bg-white"
+                >
+                  <img
+                    src={activeImage}
+                    alt={product.name}
+                    width={900}
+                    height={900}
+                    className="h-full w-full object-cover"
+                  />
+                </div>
+              </div>
+            ) : (
+              <img
+                src={activeImage}
+                alt={product.name}
+                width={900}
+                height={900}
+                className="max-h-[88vh] max-w-full rounded-2xl object-contain"
+              />
+            )}
+          </m.div>
         )}
       </AnimatePresence>
     </PageShell>

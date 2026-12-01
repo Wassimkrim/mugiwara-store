@@ -1,5 +1,6 @@
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useAppReducedMotion } from '../lib/motion';
+import { optimizeStorageUrl } from '../lib/media';
 import type { ProductType } from '../types/store';
 
 interface ProductTypesRowProps {
@@ -42,7 +43,7 @@ export default function ProductTypesRow({
         {types.map((pt) => {
           const isSelected = selectedTypeId === pt.id;
           return (
-            <motion.button
+            <m.button
               key={pt.id}
               type="button"
               whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
@@ -56,9 +57,12 @@ export default function ProductTypesRow({
               <div className="aspect-square lg:aspect-[5/4] w-full overflow-hidden rounded-[11px] sm:rounded-[14px] bg-black">
                 {pt.image_url ? (
                   <img
-                    src={pt.image_url}
+                    src={optimizeStorageUrl(pt.image_url, { width: 400, quality: 78 })}
                     alt={pt.name}
+                    width={400}
+                    height={400}
                     loading="lazy"
+                    decoding="async"
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover"
                   />
@@ -71,7 +75,7 @@ export default function ProductTypesRow({
               >
                 {pt.name}
               </p>
-            </motion.button>
+            </m.button>
           );
         })}
       </div>

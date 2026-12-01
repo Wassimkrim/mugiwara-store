@@ -1,5 +1,14 @@
 import { supabase } from '../lib/supabase';
+import {
+  CACHE_TTL,
+  getCachedData,
+  isAbortError,
+  isNetworkError,
+  setCachedData,
+} from '../lib/cache';
 import type { DeliveryRate } from '../types/store';
+
+const DELIVERY_CACHE_KEY = 'delivery_rates:enabled';
 
 function normalizeRateRow(r: Record<string, unknown>): DeliveryRate {
   return {
@@ -11,29 +20,51 @@ function normalizeRateRow(r: Record<string, unknown>): DeliveryRate {
   };
 }
 
-export async function fetchEnabledWilayas(): Promise<{
+export async function fetchEnabledWilayas(signal?: AbortSignal): Promise<{
   rates: DeliveryRate[];
   error: { message: string; code?: string } | null;
 }> {
-  const { data, error } = await supabase
+  let query = supabase
     .from('delivery_rates')
     .select('wilaya_code, wilaya_name, home_price, desk_price, enabled')
     .eq('enabled', true)
     .order('wilaya_code', { ascending: true });
 
+  if (signal) {
+    query = query.abortSignal(signal);
+  }
+
+  const { data, error } = await query;
+
   if (error) {
+    const cached = getCachedData<DeliveryRate[]>(DELIVERY_CACHE_KEY) || [];
+    if (isAbortError(error) || signal?.aborted) {
+      return { rates: cached, error: null };
+    }
+    if (isNetworkError(error)) {
+      console.warn('[Supabase delivery_rates network fallback]', error.message);
+      return {
+        rates: cached,
+        error: cached.length > 0 ? null : { message: error.message, code: error.code },
+      };
+    }
     console.error('[Supabase delivery_rates Error]', {
       code: error.code,
       message: error.message,
     });
     return {
-      rates: [],
+      rates: cached,
       error: { message: error.message, code: error.code },
     };
   }
 
+  const rates = ((data as Array<Record<string, unknown>>) || []).map(normalizeRateRow);
+  if (rates.length > 0) {
+    setCachedData(DELIVERY_CACHE_KEY, rates, CACHE_TTL.STATIC);
+  }
+
   return {
-    rates: ((data as Array<Record<string, unknown>>) || []).map(normalizeRateRow),
+    rates,
     error: null,
   };
 }

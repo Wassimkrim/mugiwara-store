@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useNavigationType, useParams, useSearchParams } from 'react-router-dom';
 import { AlertCircle, ChevronRight } from 'lucide-react';
-import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { AnimatePresence, m } from 'motion/react';
 import PageShell from '../components/PageShell';
 import ProductCard from '../components/ProductCard';
 import BottomSectionCards from '../components/BottomSectionCards';
@@ -11,11 +11,7 @@ import ProductGridSkeleton from '../components/ProductSkeleton';
 import HeroBanner from '../components/HeroBanner';
 import PromoStrip from '../components/PromoStrip';
 import ProductTypesRow from '../components/ProductTypesRow';
-import CropModal from '../components/puzzle/CropModal';
-import CustomHexAddCard from '../components/puzzle/CustomHexAddCard';
-import CustomHexWhatsAppModal, {
-  type CroppedHexItem,
-} from '../components/puzzle/CustomHexWhatsAppModal';
+import type { CroppedHexItem } from '../components/puzzle/CustomHexWhatsAppModal';
 import { useStore } from '../context/StoreContext';
 import { resolveCustomDesignShareUrl } from '../services/storeService';
 import {
@@ -23,15 +19,24 @@ import {
   fetchSectionCategories,
   fetchSectionProducts,
   fetchSectionProductTypes,
+  getCachedCategoryBySlug,
+  getCachedCategorySubFilters,
+  getCachedSectionCategories,
+  getCachedSectionProducts,
+  getCachedSectionProductTypes,
+  getCachedTrendingProducts,
   getTrendingProducts,
   guardSectionProducts,
   resolveCategoryBySlug,
   subscribeToSectionChanges,
 } from '../services/products';
+import { isAbortError, stableHash } from '../lib/cache';
 import { useCategorySeo } from '../lib/seo';
-import { MOTION_SPRINGS, useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
+import { useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
 import { getOrderedSectionTypes, productMatchesTypeFilter } from '../lib/variants';
 import { optimizeStorageUrl } from '../lib/media';
+import { prefetchCategorySlug, scheduleIdleTask } from '../lib/prefetch';
+import { useDelayedFlag } from '../lib/useDelayedFlag';
 import type {
   Category,
   Product,
@@ -40,8 +45,80 @@ import type {
   SubFilter,
 } from '../types/store';
 
+const CropModal = lazy(() => import('../components/puzzle/CropModal'));
+const CustomHexAddCard = lazy(() => import('../components/puzzle/CustomHexAddCard'));
+const CustomHexWhatsAppModal = lazy(() => import('../components/puzzle/CustomHexWhatsAppModal'));
+
 interface CategoryPageProps {
   sectionMode?: SectionKey;
+}
+
+interface CategoryPageSnapshot {
+  activeCategory: Category | null;
+  sectionCategories: Category[];
+  categorySubFilters: SubFilter[];
+  sectionProductTypes: ProductType[];
+  rawProducts: Product[];
+  trendingProducts: Product[];
+  hasWarmCache: boolean;
+}
+
+function readCachedCategoryPageSnapshot(
+  sectionMode?: SectionKey,
+  slug?: string
+): CategoryPageSnapshot {
+  if (sectionMode) {
+    const cats = getCachedSectionCategories(sectionMode) || [];
+    const types = getCachedSectionProductTypes(sectionMode);
+    const prods = getCachedSectionProducts(sectionMode);
+    const trending =
+      getCachedTrendingProducts({ section: sectionMode, limit: 9 }) || [];
+    return {
+      activeCategory: null,
+      sectionCategories: cats.filter((c) => c.section === sectionMode && c.active !== false),
+      categorySubFilters: [],
+      sectionProductTypes: types,
+      rawProducts: prods ? guardSectionProducts(prods, sectionMode) : [],
+      trendingProducts: guardSectionProducts(trending, sectionMode),
+      hasWarmCache: prods !== null,
+    };
+  }
+
+  if (slug) {
+    const resolved = getCachedCategoryBySlug(slug);
+    if (resolved && resolved.active !== false && resolved.section) {
+      const catSection = resolved.section;
+      const cats = getCachedSectionCategories(catSection) || [];
+      const subFilters = getCachedCategorySubFilters(resolved.id) || [];
+      const types = getCachedSectionProductTypes(catSection);
+      const prods = getCachedSectionProducts(catSection, resolved.id);
+      const trending =
+        getCachedTrendingProducts({
+          section: catSection,
+          categoryId: resolved.id,
+          limit: 9,
+        }) || [];
+      return {
+        activeCategory: resolved,
+        sectionCategories: cats.filter((c) => c.section === catSection && c.active !== false),
+        categorySubFilters: subFilters.filter((sf) => sf.category_id === resolved.id),
+        sectionProductTypes: types,
+        rawProducts: prods ? guardSectionProducts(prods, catSection, resolved.id) : [],
+        trendingProducts: guardSectionProducts(trending, catSection, resolved.id),
+        hasWarmCache: prods !== null,
+      };
+    }
+  }
+
+  return {
+    activeCategory: null,
+    sectionCategories: [],
+    categorySubFilters: [],
+    sectionProductTypes: [],
+    rawProducts: [],
+    trendingProducts: [],
+    hasWarmCache: false,
+  };
 }
 
 export default function CategoryPage({ sectionMode }: CategoryPageProps) {
@@ -49,7 +126,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const navType = useNavigationType();
-  const { settings } = useStore();
+  const { settings, bootSplashActive } = useStore();
   const prefersReducedMotion = useAppReducedMotion();
   const skipSlide = useSkipCategorySlide();
 
@@ -62,13 +139,40 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   const committedRef = useRef(false);
   const safetyTimerRef = useRef<number | null>(null);
 
-  const [activeCategory, setActiveCategory] = useState<Category | null>(null);
-  const [sectionCategories, setSectionCategories] = useState<Category[]>([]);
-  const [categorySubFilters, setCategorySubFilters] = useState<SubFilter[]>([]);
-  const [sectionProductTypes, setSectionProductTypes] = useState<ProductType[]>([]);
-  const [rawProducts, setRawProducts] = useState<Product[]>([]);
-  const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
-  const [pageLoading, setPageLoading] = useState(true);
+  const initialSnapRef = useRef<CategoryPageSnapshot | null>(null);
+  if (initialSnapRef.current === null) {
+    initialSnapRef.current = readCachedCategoryPageSnapshot(sectionMode, slug);
+  }
+
+  const [activeCategory, setActiveCategory] = useState<Category | null>(
+    initialSnapRef.current.activeCategory
+  );
+  const [sectionCategories, setSectionCategories] = useState<Category[]>(
+    initialSnapRef.current.sectionCategories
+  );
+  const [categorySubFilters, setCategorySubFilters] = useState<SubFilter[]>(
+    initialSnapRef.current.categorySubFilters
+  );
+  const [sectionProductTypes, setSectionProductTypes] = useState<ProductType[]>(
+    initialSnapRef.current.sectionProductTypes
+  );
+  const [rawProducts, setRawProducts] = useState<Product[]>(
+    initialSnapRef.current.rawProducts
+  );
+  const [trendingProducts, setTrendingProducts] = useState<Product[]>(
+    initialSnapRef.current.trendingProducts
+  );
+  const [pageLoading, setPageLoading] = useState(!initialSnapRef.current.hasWarmCache);
+
+  const hashesRef = useRef({
+    activeCategory: stableHash(initialSnapRef.current.activeCategory),
+    sectionCategories: stableHash(initialSnapRef.current.sectionCategories),
+    categorySubFilters: stableHash(initialSnapRef.current.categorySubFilters),
+    sectionProductTypes: stableHash(initialSnapRef.current.sectionProductTypes),
+    rawProducts: stableHash(initialSnapRef.current.rawProducts),
+    trendingProducts: stableHash(initialSnapRef.current.trendingProducts),
+  });
+  const lastRouteKeyRef = useRef(`${sectionMode || ''}:${slug || ''}`);
 
   const [selectedSubFilterId, setSelectedSubFilterId] = useState<string | null>(null);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
@@ -108,77 +212,178 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     []
   );
 
-  const loadPageData = useCallback(async () => {
-    try {
-      if (sectionMode) {
-        const [cats, types, prods, trending] = await Promise.all([
-          fetchSectionCategories(sectionMode),
-          fetchSectionProductTypes(sectionMode),
-          fetchSectionProducts({ section: sectionMode }),
-          getTrendingProducts({ section: sectionMode, limit: 9 }),
-        ]);
-        setActiveCategory(null);
-        setSectionCategories(cats.filter((c) => c.section === sectionMode && c.active !== false));
-        setCategorySubFilters([]);
-        setSectionProductTypes(types);
-        setRawProducts(guardSectionProducts(prods, sectionMode));
-        setTrendingProducts(guardSectionProducts(trending, sectionMode));
-        return;
-      }
-
-      if (!slug) {
-        setActiveCategory(null);
-        setSectionCategories([]);
-        setCategorySubFilters([]);
-        setSectionProductTypes([]);
-        setRawProducts([]);
-        setTrendingProducts([]);
-        return;
-      }
-
-      const resolved = await resolveCategoryBySlug(slug);
-      if (!resolved || resolved.active === false || !resolved.section) {
-        setActiveCategory(null);
-        setSectionCategories([]);
-        setCategorySubFilters([]);
-        setSectionProductTypes([]);
-        setRawProducts([]);
-        setTrendingProducts([]);
-        return;
-      }
-
-      const catSection: SectionKey = resolved.section;
-      const [cats, subFilters, types, prods, trending] = await Promise.all([
-        fetchSectionCategories(catSection),
-        fetchCategorySubFilters(resolved.id),
-        fetchSectionProductTypes(catSection),
-        fetchSectionProducts({ section: catSection, categoryId: resolved.id }),
-        getTrendingProducts({ section: catSection, categoryId: resolved.id, limit: 9 }),
-      ]);
-
-      setActiveCategory(resolved);
-      setSectionCategories(cats.filter((c) => c.section === catSection && c.active !== false));
-      setCategorySubFilters(subFilters.filter((sf) => sf.category_id === resolved.id));
-      setSectionProductTypes(types);
-      setRawProducts(guardSectionProducts(prods, catSection, resolved.id));
-      setTrendingProducts(guardSectionProducts(trending, catSection, resolved.id));
-    } catch {
-      // Keep existing state on transient errors
-    } finally {
-      setPageLoading(false);
+  const applyCategorySnapshot = useCallback((next: Omit<CategoryPageSnapshot, 'hasWarmCache'>) => {
+    const hCat = stableHash(next.activeCategory);
+    if (hCat !== hashesRef.current.activeCategory) {
+      hashesRef.current.activeCategory = hCat;
+      setActiveCategory(next.activeCategory);
     }
-  }, [sectionMode, slug]);
+    const hCats = stableHash(next.sectionCategories);
+    if (hCats !== hashesRef.current.sectionCategories) {
+      hashesRef.current.sectionCategories = hCats;
+      setSectionCategories(next.sectionCategories);
+    }
+    const hSub = stableHash(next.categorySubFilters);
+    if (hSub !== hashesRef.current.categorySubFilters) {
+      hashesRef.current.categorySubFilters = hSub;
+      setCategorySubFilters(next.categorySubFilters);
+    }
+    const hTypes = stableHash(next.sectionProductTypes);
+    if (hTypes !== hashesRef.current.sectionProductTypes) {
+      hashesRef.current.sectionProductTypes = hTypes;
+      setSectionProductTypes(next.sectionProductTypes);
+    }
+    const hProds = stableHash(next.rawProducts);
+    if (hProds !== hashesRef.current.rawProducts) {
+      hashesRef.current.rawProducts = hProds;
+      setRawProducts(next.rawProducts);
+    }
+    const hTrend = stableHash(next.trendingProducts);
+    if (hTrend !== hashesRef.current.trendingProducts) {
+      hashesRef.current.trendingProducts = hTrend;
+      setTrendingProducts(next.trendingProducts);
+    }
+  }, []);
+
+  const loadPageData = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        if (sectionMode) {
+          const [cats, types, prods, trending] = await Promise.all([
+            fetchSectionCategories(sectionMode, signal),
+            fetchSectionProductTypes(sectionMode, signal),
+            fetchSectionProducts({ section: sectionMode, signal }),
+            getTrendingProducts({ section: sectionMode, limit: 9, signal }),
+          ]);
+          if (signal?.aborted) return;
+          applyCategorySnapshot({
+            activeCategory: null,
+            sectionCategories: cats.filter((c) => c.section === sectionMode && c.active !== false),
+            categorySubFilters: [],
+            sectionProductTypes: types,
+            rawProducts: guardSectionProducts(prods, sectionMode),
+            trendingProducts: guardSectionProducts(trending, sectionMode),
+          });
+          return;
+        }
+
+        if (!slug) {
+          if (signal?.aborted) return;
+          applyCategorySnapshot({
+            activeCategory: null,
+            sectionCategories: [],
+            categorySubFilters: [],
+            sectionProductTypes: [],
+            rawProducts: [],
+            trendingProducts: [],
+          });
+          return;
+        }
+
+        const cachedCat = getCachedCategoryBySlug(slug);
+        if (cachedCat && cachedCat.active !== false && cachedCat.section) {
+          const catSection = cachedCat.section;
+          const [resolved, cats, subFilters, types, prods, trending] = await Promise.all([
+            resolveCategoryBySlug(slug, signal),
+            fetchSectionCategories(catSection, signal),
+            fetchCategorySubFilters(cachedCat.id, signal),
+            fetchSectionProductTypes(catSection, signal),
+            fetchSectionProducts({ section: catSection, categoryId: cachedCat.id, signal }),
+            getTrendingProducts({
+              section: catSection,
+              categoryId: cachedCat.id,
+              limit: 9,
+              signal,
+            }),
+          ]);
+          if (signal?.aborted) return;
+          if (!resolved || resolved.active === false || !resolved.section) {
+            applyCategorySnapshot({
+              activeCategory: null,
+              sectionCategories: [],
+              categorySubFilters: [],
+              sectionProductTypes: [],
+              rawProducts: [],
+              trendingProducts: [],
+            });
+            return;
+          }
+          if (resolved.id === cachedCat.id && resolved.section === catSection) {
+            applyCategorySnapshot({
+              activeCategory: resolved,
+              sectionCategories: cats.filter((c) => c.section === catSection && c.active !== false),
+              categorySubFilters: subFilters.filter((sf) => sf.category_id === resolved.id),
+              sectionProductTypes: types,
+              rawProducts: guardSectionProducts(prods, catSection, resolved.id),
+              trendingProducts: guardSectionProducts(trending, catSection, resolved.id),
+            });
+            return;
+          }
+        }
+
+        const resolved = await resolveCategoryBySlug(slug, signal);
+        if (signal?.aborted) return;
+        if (!resolved || resolved.active === false || !resolved.section) {
+          applyCategorySnapshot({
+            activeCategory: null,
+            sectionCategories: [],
+            categorySubFilters: [],
+            sectionProductTypes: [],
+            rawProducts: [],
+            trendingProducts: [],
+          });
+          return;
+        }
+
+        const catSection: SectionKey = resolved.section;
+        const [cats, subFilters, types, prods, trending] = await Promise.all([
+          fetchSectionCategories(catSection, signal),
+          fetchCategorySubFilters(resolved.id, signal),
+          fetchSectionProductTypes(catSection, signal),
+          fetchSectionProducts({ section: catSection, categoryId: resolved.id, signal }),
+          getTrendingProducts({ section: catSection, categoryId: resolved.id, limit: 9, signal }),
+        ]);
+        if (signal?.aborted) return;
+
+        applyCategorySnapshot({
+          activeCategory: resolved,
+          sectionCategories: cats.filter((c) => c.section === catSection && c.active !== false),
+          categorySubFilters: subFilters.filter((sf) => sf.category_id === resolved.id),
+          sectionProductTypes: types,
+          rawProducts: guardSectionProducts(prods, catSection, resolved.id),
+          trendingProducts: guardSectionProducts(trending, catSection, resolved.id),
+        });
+      } catch (err) {
+        if (isAbortError(err)) return;
+        // Keep existing state on transient errors
+      } finally {
+        if (!signal?.aborted) {
+          setPageLoading(false);
+        }
+      }
+    },
+    [sectionMode, slug, applyCategorySnapshot]
+  );
 
   useEffect(() => {
-    setPageLoading(true);
-    void loadPageData();
+    const controller = new AbortController();
+    const routeKey = `${sectionMode || ''}:${slug || ''}`;
+    if (lastRouteKeyRef.current !== routeKey) {
+      lastRouteKeyRef.current = routeKey;
+      const snap = readCachedCategoryPageSnapshot(sectionMode, slug);
+      applyCategorySnapshot(snap);
+      setPageLoading(!snap.hasWarmCache);
+    }
+
+    void loadPageData(controller.signal);
     const intervalId = window.setInterval(() => {
       void loadPageData();
     }, 300_000);
     return () => {
+      controller.abort();
       window.clearInterval(intervalId);
     };
-  }, [loadPageData]);
+  }, [sectionMode, slug, loadPageData, applyCategorySnapshot]);
 
   const targetSection: SectionKey | null = sectionMode || activeCategory?.section || null;
   const activeCategoryId = !sectionMode ? activeCategory?.id : undefined;
@@ -218,6 +423,20 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     );
     return [...list].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
   }, [sectionCategories, targetSection]);
+
+  const showProductSkeleton = useDelayedFlag(!bootSplashActive && pageLoading, 150);
+
+  useEffect(() => {
+    if (!targetSection || visibleCategories.length === 0) return;
+    return scheduleIdleTask(() => {
+      visibleCategories
+        .filter((c) => c.slug !== slug)
+        .slice(0, 4)
+        .forEach((cat) => {
+          prefetchCategorySlug(cat.slug, targetSection, cat.id);
+        });
+    }, 900);
+  }, [targetSection, visibleCategories, slug]);
 
   const visualSelectedCat = useMemo(() => {
     if (pendingSlug) {
@@ -360,7 +579,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     catScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
     safetyTimerRef.current = window.setTimeout(() => {
       commitCategoryNav(catSlug, false);
-    }, 450);
+    }, 240);
   };
 
   const handleSelectSubFilter = (subId: string | null) => {
@@ -374,8 +593,6 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   };
 
   const isPopNav = (navType === 'POP' || isPopSnap) && !pendingSlug;
-  const shouldAnimateBar = !skipSlide && !isPopSnap && !(navType === 'POP' && !pendingSlug);
-  const barSpring = shouldAnimateBar ? MOTION_SPRINGS.categorySlide : { duration: 0 };
 
   if (!sectionMode && !pageLoading && !activeCategory) {
     return (
@@ -410,72 +627,70 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
           {visibleCategories.length > 0 && (
             <div
-              className={`relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm ${
+              className={`relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm min-h-[76px] sm:min-h-[108px] ${
                 pendingSlug ? 'pointer-events-none' : ''
               }`}
               style={{ backgroundColor: 'var(--color-pill-dark)' }}
             >
-              <LayoutGroup id="category-circles-bar">
-                <motion.div
-                  ref={catScrollRef}
-                  layoutScroll
-                  initial={false}
-                  className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar ${
-                    canScrollCats ? 'pr-5' : ''
-                  }`}
-                >
-                  {orderedCategories.map((cat) => {
-                    const isActive = visualSelectedCat?.id === cat.id;
-                    const isPendingItem = pendingSlug === cat.slug;
-                    return (
-                      <motion.button
-                        key={cat.id}
-                        layout={shouldAnimateBar ? 'position' : false}
-                        layoutId={`category-bar-item-${cat.id}`}
-                        initial={false}
-                        transition={barSpring}
-                        type="button"
-                        onClick={() => handleSelectCategory(cat.slug)}
-                        className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl"
+              <div
+                ref={catScrollRef}
+                className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar ${
+                  canScrollCats ? 'pr-5' : ''
+                }`}
+              >
+                {orderedCategories.map((cat) => {
+                  const isActive = visualSelectedCat?.id === cat.id;
+                  return (
+                    <m.button
+                      key={cat.id}
+                      type="button"
+                      whileHover={
+                        prefersReducedMotion || pendingSlug ? undefined : { scale: 1.06 }
+                      }
+                      whileTap={
+                        prefersReducedMotion || pendingSlug ? undefined : { scale: 0.94 }
+                      }
+                      onMouseEnter={() =>
+                        targetSection && prefetchCategorySlug(cat.slug, targetSection, cat.id)
+                      }
+                      onTouchStart={() =>
+                        targetSection && prefetchCategorySlug(cat.slug, targetSection, cat.id)
+                      }
+                      onClick={() => handleSelectCategory(cat.slug)}
+                      className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl"
+                    >
+                      <div
+                        className={`h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm transition-[width] duration-200 ${
+                          isActive
+                            ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
+                            : 'w-[44px] sm:w-[66px] lg:w-[74px]'
+                        }`}
+                        style={{ backgroundColor: 'var(--color-blue-primary)' }}
                       >
-                        <motion.div
-                          layout={shouldAnimateBar}
-                          transition={barSpring}
-                          onLayoutAnimationComplete={() => {
-                            if (isPendingItem && pendingSlugRef.current === cat.slug) {
-                              commitCategoryNav(cat.slug, false);
-                            }
-                          }}
-                          className={`h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
-                            isActive
-                              ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
-                              : 'w-[44px] sm:w-[66px] lg:w-[74px]'
-                          }`}
-                          style={{ backgroundColor: 'var(--color-blue-primary)' }}
-                        >
-                          {cat.image_url ? (
-                            <img
-                              src={optimizeStorageUrl(cat.image_url, { width: 300, quality: 75 })}
-                              alt={cat.name}
-                              loading="lazy"
-                              decoding="async"
-                              referrerPolicy="no-referrer"
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <span className="font-latin text-xs sm:text-sm text-white/90">
-                              {isActive ? cat.name : cat.name.slice(0, 2)}
-                            </span>
-                          )}
-                        </motion.div>
-                        <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
-                          {cat.name}
-                        </span>
-                      </motion.button>
-                    );
-                  })}
-                </motion.div>
-              </LayoutGroup>
+                        {cat.image_url ? (
+                          <img
+                            src={optimizeStorageUrl(cat.image_url, { width: 300, quality: 75 })}
+                            alt={cat.name}
+                            width={74}
+                            height={74}
+                            loading="lazy"
+                            decoding="async"
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <span className="font-latin text-xs sm:text-sm text-white/90">
+                            {isActive ? cat.name : cat.name.slice(0, 2)}
+                          </span>
+                        )}
+                      </div>
+                      <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
+                        {cat.name}
+                      </span>
+                    </m.button>
+                  );
+                })}
+              </div>
 
               {canScrollCats && (
                 <button
@@ -506,32 +721,25 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
       {sectionMode && <PromoStrip section={sectionMode} />}
 
-      <motion.div
+      <m.div
         animate={{ opacity: pendingSlug ? 0.4 : 1 }}
-        transition={{ duration: 0.15 }}
+        transition={{ duration: 0.14 }}
       >
-        <AnimatePresence mode="wait" initial={!isPopNav}>
-          <motion.div
+        <AnimatePresence mode="popLayout" initial={!isPopNav}>
+          <m.div
             key={sectionMode ? `section-${sectionMode}` : `cat-${slug || activeCategory?.id || 'default'}`}
-            initial={
-              isPopNav
-                ? false
-                : skipSlide
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: 12 }
-            }
+            initial={isPopNav ? false : { opacity: 0 }}
             animate={{
               opacity: 1,
-              y: 0,
               transition: {
-                duration: isPopNav ? 0 : skipSlide ? 0.15 : 0.22,
+                duration: isPopNav ? 0 : 0.14,
                 ease: 'easeOut',
               },
             }}
             exit={
               isPopNav
                 ? { opacity: 1, transition: { duration: 0 } }
-                : { opacity: 0, transition: { duration: skipSlide ? 0.15 : 0.15 } }
+                : { opacity: 0, transition: { duration: 0.1 } }
             }
           >
 
@@ -588,7 +796,11 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
         {/* Main Filtered Product Grid (3x4 on mobile, 5 cols on desktop) */}
       <section aria-label="Category products" className="mt-3.5">
         {pageLoading ? (
-          <ProductGridSkeleton count={6} />
+          showProductSkeleton ? (
+            <ProductGridSkeleton count={6} />
+          ) : (
+            <div className="min-h-[320px]" aria-hidden="true" />
+          )
         ) : filteredProducts.length === 0 && targetSection !== 'puzzle' ? (
           <div className="rounded-2xl bg-white/85 p-8 text-center">
             <p className="font-arabic text-base text-slate-600">
@@ -598,13 +810,15 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
         ) : (
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
             {targetSection === 'puzzle' && (
-              <CustomHexAddCard
-                onSelectFiles={(files) => setCropQueue(files)}
-                onValidationError={showHexError}
-                existingCount={customHexItems.length}
-                onOpenExisting={() => setCustomHexModalOpen(true)}
-                index={0}
-              />
+              <Suspense fallback={null}>
+                <CustomHexAddCard
+                  onSelectFiles={(files) => setCropQueue(files)}
+                  onValidationError={showHexError}
+                  existingCount={customHexItems.length}
+                  onOpenExisting={() => setCustomHexModalOpen(true)}
+                  index={0}
+                />
+              </Suspense>
             )}
             {filteredProducts.slice(0, visibleCount).map((product, index) => (
               <ProductCard
@@ -653,29 +867,33 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
       <BottomFooterBar />
       <BottomSectionCards />
-          </motion.div>
+          </m.div>
         </AnimatePresence>
-      </motion.div>
+      </m.div>
 
       {targetSection === 'puzzle' && cropQueue.length > 0 && (
-        <CropModal
-          files={cropQueue}
-          onCompleteCell={handleCropComplete}
-          onCloseAll={() => setCropQueue([])}
-        />
+        <Suspense fallback={null}>
+          <CropModal
+            files={cropQueue}
+            onCompleteCell={handleCropComplete}
+            onCloseAll={() => setCropQueue([])}
+          />
+        </Suspense>
       )}
 
-      {targetSection === 'puzzle' && (
-        <CustomHexWhatsAppModal
-          open={customHexModalOpen && cropQueue.length === 0}
-          items={customHexItems}
-          onAddMoreFiles={(files) => setCropQueue(files)}
-          onRemoveItem={(itemId) =>
-            setCustomHexItems((prev) => prev.filter((item) => item.id !== itemId))
-          }
-          onValidationError={showHexError}
-          onClose={() => setCustomHexModalOpen(false)}
-        />
+      {targetSection === 'puzzle' && customHexModalOpen && cropQueue.length === 0 && (
+        <Suspense fallback={null}>
+          <CustomHexWhatsAppModal
+            open={customHexModalOpen && cropQueue.length === 0}
+            items={customHexItems}
+            onAddMoreFiles={(files) => setCropQueue(files)}
+            onRemoveItem={(itemId) =>
+              setCustomHexItems((prev) => prev.filter((item) => item.id !== itemId))
+            }
+            onValidationError={showHexError}
+            onClose={() => setCustomHexModalOpen(false)}
+          />
+        </Suspense>
       )}
 
       {customHexError && (

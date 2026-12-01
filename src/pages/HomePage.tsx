@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useNavigationType } from 'react-router-dom';
-import { LayoutGroup, motion } from 'motion/react';
+import { m } from 'motion/react';
 import PageShell from '../components/PageShell';
 import ProductCard from '../components/ProductCard';
 import BottomSectionCards from '../components/BottomSectionCards';
@@ -14,34 +14,61 @@ import {
   fetchSectionCategories,
   fetchSectionProducts,
   fetchSectionProductTypes,
+  getCachedSectionCategories,
+  getCachedSectionProductTypes,
+  getCachedTrendingProducts,
   getTrendingProducts,
   guardSectionProducts,
   subscribeToSectionChanges,
 } from '../services/products';
+import { hasCachedData, isAbortError, stableHash } from '../lib/cache';
 import { getCanonicalUrl, resolveAbsoluteUrl, usePageSeo } from '../lib/seo';
 import { productMatchesTypeFilter } from '../lib/variants';
-import { MOTION_SPRINGS, useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
+import { useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
 import { optimizeStorageUrl } from '../lib/media';
+import { prefetchCategorySlug, scheduleIdleTask } from '../lib/prefetch';
+import { useDelayedFlag } from '../lib/useDelayedFlag';
 import type { Category, Product, ProductType } from '../types/store';
 
 const PAGE_SECTION = 'mugs' as const;
 
 export default function HomePage() {
-  const { settings } = useStore();
+  const { settings, bootSplashActive } = useStore();
   const navigate = useNavigate();
   const navType = useNavigationType();
   const prefersReducedMotion = useAppReducedMotion();
   const skipSlide = useSkipCategorySlide();
 
+  const trendingLimit = settings.trending_config?.limit || 15;
+
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(15);
 
-  const [mugsCategories, setMugsCategories] = useState<Category[]>([]);
-  const [mugsProductTypes, setMugsProductTypes] = useState<ProductType[]>([]);
-  const [trendingProducts, setTrendingProducts] = useState<Product[]>([]);
+  const [mugsCategories, setMugsCategories] = useState<Category[]>(
+    () => getCachedSectionCategories(PAGE_SECTION) || []
+  );
+  const [mugsProductTypes, setMugsProductTypes] = useState<ProductType[]>(
+    () => getCachedSectionProductTypes(PAGE_SECTION)
+  );
+  const [trendingProducts, setTrendingProducts] = useState<Product[]>(
+    () =>
+      guardSectionProducts(
+        getCachedTrendingProducts({ section: PAGE_SECTION, limit: trendingLimit }) || [],
+        PAGE_SECTION
+      )
+  );
   const [typeProducts, setTypeProducts] = useState<Product[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [trendingLoading, setTrendingLoading] = useState(true);
+  const [catalogLoading, setCatalogLoading] = useState(
+    () => !hasCachedData(`categories:${PAGE_SECTION}`)
+  );
+  const [trendingLoading, setTrendingLoading] = useState(
+    () => getCachedTrendingProducts({ section: PAGE_SECTION, limit: trendingLimit }) === null
+  );
+
+  const catsHashRef = useRef(stableHash(mugsCategories));
+  const typesHashRef = useRef(stableHash(mugsProductTypes));
+  const trendingHashRef = useRef(stableHash(trendingProducts));
+  const typeProductsHashRef = useRef('');
 
   const [pendingCategory, setPendingCategory] = useState<Category | null>(null);
   const productsSectionRef = useRef<HTMLElement | null>(null);
@@ -50,29 +77,58 @@ export default function HomePage() {
   const committedRef = useRef(false);
   const safetyTimerRef = useRef<number | null>(null);
 
-  const trendingLimit = settings.trending_config?.limit || 15;
+  const loadSectionData = useCallback(
+    async (signal?: AbortSignal) => {
+      try {
+        const [cats, types, trending] = await Promise.all([
+          fetchSectionCategories(PAGE_SECTION, signal),
+          fetchSectionProductTypes(PAGE_SECTION, signal),
+          getTrendingProducts({ section: PAGE_SECTION, limit: trendingLimit, signal }),
+        ]);
+        if (signal?.aborted) return;
 
-  const loadSectionData = useCallback(async () => {
-    try {
-      const [cats, types, trending] = await Promise.all([
-        fetchSectionCategories(PAGE_SECTION),
-        fetchSectionProductTypes(PAGE_SECTION),
-        getTrendingProducts({ section: PAGE_SECTION, limit: trendingLimit }),
-      ]);
-      setMugsCategories(cats);
-      setMugsProductTypes(types);
-      setTrendingProducts(guardSectionProducts(trending, PAGE_SECTION));
-    } catch {
-      // Keep existing state on transient error
-    } finally {
-      setCatalogLoading(false);
-      setTrendingLoading(false);
-    }
-  }, [trendingLimit]);
+        const nextCatsHash = stableHash(cats);
+        if (nextCatsHash !== catsHashRef.current) {
+          catsHashRef.current = nextCatsHash;
+          setMugsCategories(cats);
+        }
+
+        const nextTypesHash = stableHash(types);
+        if (nextTypesHash !== typesHashRef.current) {
+          typesHashRef.current = nextTypesHash;
+          setMugsProductTypes(types);
+        }
+
+        const guardedTrending = guardSectionProducts(trending, PAGE_SECTION);
+        const nextTrendingHash = stableHash(guardedTrending);
+        if (nextTrendingHash !== trendingHashRef.current) {
+          trendingHashRef.current = nextTrendingHash;
+          setTrendingProducts(guardedTrending);
+        }
+      } catch (err) {
+        if (isAbortError(err)) return;
+        // Keep existing state on transient error
+      } finally {
+        if (!signal?.aborted) {
+          setCatalogLoading(false);
+          setTrendingLoading(false);
+        }
+      }
+    },
+    [trendingLimit]
+  );
+
+  const showTrendingSkeleton = useDelayedFlag(
+    !bootSplashActive && (catalogLoading || trendingLoading),
+    150
+  );
 
   useEffect(() => {
-    loadSectionData();
-    const intervalId = window.setInterval(loadSectionData, 300_000);
+    const controller = new AbortController();
+    void loadSectionData(controller.signal);
+    const intervalId = window.setInterval(() => {
+      void loadSectionData();
+    }, 300_000);
     const unsubscribe = subscribeToSectionChanges({
       section: PAGE_SECTION,
       onUpdate: () => {
@@ -80,29 +136,51 @@ export default function HomePage() {
       },
     });
     return () => {
+      controller.abort();
       window.clearInterval(intervalId);
       unsubscribe();
     };
   }, [loadSectionData]);
 
   useEffect(() => {
+    if (mugsCategories.length === 0) return;
+    return scheduleIdleTask(() => {
+      mugsCategories.slice(0, 4).forEach((cat) => {
+        prefetchCategorySlug(cat.slug, PAGE_SECTION, cat.id);
+      });
+    }, 900);
+  }, [mugsCategories]);
+
+  useEffect(() => {
     if (!selectedTypeId) {
+      typeProductsHashRef.current = '';
       setTypeProducts([]);
       return;
     }
-    let active = true;
+    const controller = new AbortController();
     fetchSectionProducts({
       section: PAGE_SECTION,
       productTypeId: selectedTypeId,
-    }).then((rows) => {
-      if (active) {
-        setTypeProducts(guardSectionProducts(rows, PAGE_SECTION));
-      }
-    });
+      signal: controller.signal,
+    })
+      .then((rows) => {
+        if (controller.signal.aborted) return;
+        const guarded = guardSectionProducts(rows, PAGE_SECTION);
+        const nextHash = stableHash(guarded);
+        if (nextHash !== typeProductsHashRef.current) {
+          typeProductsHashRef.current = nextHash;
+          setTypeProducts(guarded);
+        }
+      })
+      .catch((err) => {
+        if (!isAbortError(err)) {
+          // Ignore transient error
+        }
+      });
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [selectedTypeId, mugsCategories]);
+  }, [selectedTypeId]);
 
   useEffect(() => {
     if (navType === 'POP') {
@@ -150,7 +228,7 @@ export default function HomePage() {
     catBarScrollRef.current?.scrollTo({ left: 0, behavior: 'smooth' });
     safetyTimerRef.current = window.setTimeout(() => {
       commitCategoryNav(cat, false);
-    }, 450);
+    }, 260);
   };
 
   const handleSelectProductType = (typeId: string) => {
@@ -226,84 +304,69 @@ export default function HomePage() {
           </h2>
 
           <div
-            className={`w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm ${
+            className={`w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm min-h-[82px] sm:min-h-[108px] ${
               pendingCategory ? 'pointer-events-none' : ''
             }`}
             style={{ backgroundColor: 'var(--color-pill-dark)' }}
           >
-            <LayoutGroup id="mugs-categories-bar">
-              <motion.div
-                ref={catBarScrollRef}
-                layoutScroll
-                initial={false}
-                className="flex items-center justify-between lg:justify-around gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar"
-              >
-                {orderedMugsCategories.map((cat) => {
-                  const isPending = pendingCategory?.id === cat.id;
-                  const enableLayout = !skipSlide && navType !== 'POP';
-                  const slideTransition = enableLayout
-                    ? MOTION_SPRINGS.categorySlide
-                    : { duration: 0 };
-                  return (
-                    <motion.button
-                      key={cat.id}
-                      type="button"
-                      layout={enableLayout ? 'position' : false}
-                      layoutId={`mugs-cat-item-${cat.id}`}
-                      initial={false}
-                      transition={slideTransition}
-                      whileHover={
-                        prefersReducedMotion || pendingCategory ? undefined : { scale: 1.07 }
-                      }
-                      whileTap={
-                        prefersReducedMotion || pendingCategory ? undefined : { scale: 0.94 }
-                      }
-                      onClick={() => handleTapCategory(cat)}
-                      className="shrink-0 flex flex-col items-center group focus-visible:outline-2 focus-visible:outline-white rounded-xl p-0.5 cursor-pointer"
+            <div
+              ref={catBarScrollRef}
+              className="flex items-center justify-between lg:justify-around gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar"
+            >
+              {orderedMugsCategories.map((cat) => {
+                const isPending = pendingCategory?.id === cat.id;
+                return (
+                  <m.button
+                    key={cat.id}
+                    type="button"
+                    whileHover={
+                      prefersReducedMotion || pendingCategory ? undefined : { scale: 1.07 }
+                    }
+                    whileTap={
+                      prefersReducedMotion || pendingCategory ? undefined : { scale: 0.94 }
+                    }
+                    onMouseEnter={() => prefetchCategorySlug(cat.slug, PAGE_SECTION, cat.id)}
+                    onTouchStart={() => prefetchCategorySlug(cat.slug, PAGE_SECTION, cat.id)}
+                    onClick={() => handleTapCategory(cat)}
+                    className="shrink-0 flex flex-col items-center group focus-visible:outline-2 focus-visible:outline-white rounded-xl p-0.5 cursor-pointer"
+                  >
+                    <div
+                      className={`h-[50px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm transition-[width] duration-200 ${
+                        isPending
+                          ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
+                          : 'w-[50px] sm:w-[66px] lg:w-[74px]'
+                      }`}
+                      style={{ backgroundColor: 'var(--color-blue-primary)' }}
                     >
-                      <motion.div
-                        layout={enableLayout}
-                        transition={slideTransition}
-                        onLayoutAnimationComplete={() => {
-                          if (isPending && pendingTargetRef.current === cat.id) {
-                            commitCategoryNav(cat, false);
-                          }
-                        }}
-                        className={`h-[50px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm ${
-                          isPending
-                            ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
-                            : 'w-[50px] sm:w-[66px] lg:w-[74px]'
-                        }`}
-                        style={{ backgroundColor: 'var(--color-blue-primary)' }}
-                      >
-                        {cat.image_url ? (
-                          <img
-                            src={optimizeStorageUrl(cat.image_url, { width: 300, quality: 75 })}
-                            alt={cat.name}
-                            loading="lazy"
-                            decoding="async"
-                            referrerPolicy="no-referrer"
-                            className="h-full w-full object-cover"
-                          />
-                        ) : (
-                          <span className="font-latin text-xs sm:text-sm text-white/85">
-                            {isPending ? cat.name : cat.name.slice(0, 2)}
-                          </span>
-                        )}
-                      </motion.div>
-                      <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
-                        {cat.name}
-                      </span>
-                    </motion.button>
-                  );
-                })}
-              </motion.div>
-            </LayoutGroup>
+                      {cat.image_url ? (
+                        <img
+                          src={optimizeStorageUrl(cat.image_url, { width: 300, quality: 75 })}
+                          alt={cat.name}
+                          width={74}
+                          height={74}
+                          loading="lazy"
+                          decoding="async"
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      ) : (
+                        <span className="font-latin text-xs sm:text-sm text-white/85">
+                          {isPending ? cat.name : cat.name.slice(0, 2)}
+                        </span>
+                      )}
+                    </div>
+                    <span className="mt-1 font-latin text-[10px] sm:text-xs lg:text-[13px] text-white uppercase tracking-wide whitespace-nowrap">
+                      {cat.name}
+                    </span>
+                  </m.button>
+                );
+              })}
+            </div>
           </div>
         </section>
       )}
 
-      <motion.div
+      <m.div
         animate={{ opacity: pendingCategory ? 0.4 : 1 }}
         transition={{ duration: 0.15 }}
       >
@@ -329,7 +392,7 @@ export default function HomePage() {
               {mugsProductTypes.map((pt) => {
                 const isSelected = selectedTypeId === pt.id;
                 return (
-                  <motion.button
+                  <m.button
                     key={pt.id}
                     type="button"
                     whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
@@ -343,8 +406,10 @@ export default function HomePage() {
                     <div className="aspect-square lg:aspect-[5/4] w-full overflow-hidden rounded-[11px] sm:rounded-[14px] bg-black">
                       {pt.image_url ? (
                         <img
-                          src={pt.image_url}
+                          src={optimizeStorageUrl(pt.image_url, { width: 400, quality: 78 })}
                           alt={pt.name}
+                          width={400}
+                          height={400}
                           loading="lazy"
                           decoding="async"
                           referrerPolicy="no-referrer"
@@ -357,7 +422,7 @@ export default function HomePage() {
                     <p className="mt-1.5 lg:mt-2 px-0.5 font-latin text-[9.5px] sm:text-xs lg:text-sm text-black uppercase leading-tight truncate">
                       {pt.name}
                     </p>
-                  </motion.button>
+                  </m.button>
                 );
               })}
             </div>
@@ -368,7 +433,7 @@ export default function HomePage() {
         <PromoStrip section="mugs" />
 
         {/* TRENDING Title + 2-col (mobile) / 5-col (desktop) Product Grid */}
-        {(catalogLoading || trendingLoading || Boolean(selectedTypeId) || trendingOrFilteredProducts.length > 0) && (
+        {((!bootSplashActive && (catalogLoading || trendingLoading)) || Boolean(selectedTypeId) || trendingOrFilteredProducts.length > 0) && (
           <section
             ref={productsSectionRef}
             aria-label="Trending products"
@@ -395,7 +460,7 @@ export default function HomePage() {
             </div>
 
             {catalogLoading || trendingLoading ? (
-              <ProductGridSkeleton count={6} />
+              showTrendingSkeleton ? <ProductGridSkeleton count={6} /> : <div className="min-h-[320px]" />
             ) : visibleProducts.length === 0 ? (
               <div dir="rtl" className="rounded-2xl bg-white/90 p-6 text-center shadow-xs">
                 <p className="font-arabic text-sm sm:text-base text-slate-600">
@@ -434,7 +499,7 @@ export default function HomePage() {
 
         {/* 3 Bottom Section Cards: POSTER, INFINITE PUZZEL, CUSTOM ORDER */}
         <BottomSectionCards />
-      </motion.div>
+      </m.div>
     </PageShell>
   );
 }

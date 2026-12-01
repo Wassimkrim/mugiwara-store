@@ -1,9 +1,10 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { ShoppingCart } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { m, AnimatePresence } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { useCart } from '../context/CartContext';
+import { prefetchRoute } from '../lib/prefetch';
 import {
   MOTION_DURATIONS,
   MOTION_EASE,
@@ -121,7 +122,7 @@ function PageShellFrame({
         className="pointer-events-none fixed inset-x-0 top-0 z-0 overflow-hidden"
         style={{ height: '100dvh' }}
       >
-        <motion.div
+        <m.div
           initial={false}
           animate={
             shouldDriftBg
@@ -180,15 +181,15 @@ function PageShellFrame({
                 'linear-gradient(to bottom, rgba(200,234,249,0) 0%, var(--color-bg-pale) 100%)',
             }}
           />
-        </motion.div>
+        </m.div>
       </div>
 
       {/* Main Content Container */}
       <div className="relative z-10 mx-auto w-full max-w-[1260px] px-3 sm:px-5 lg:px-8 pt-3 pb-10">
         {/* Sticky Translucent Dark-Blue Pill Header (stays mounted across routes) */}
-        <header className="sticky top-2.5 z-40 mb-3">
+        <header dir="ltr" className="sticky top-2.5 z-40 mb-3">
           <div
-            className={`relative mx-auto h-[56px] sm:h-[64px] rounded-full px-3 sm:px-5 transition-colors duration-200 ${
+            className={`relative mx-auto h-[56px] sm:h-[64px] rounded-full px-2.5 sm:px-5 transition-colors duration-200 ${
               scrolled ? 'backdrop-blur-md' : 'backdrop-blur-xs'
             }`}
             style={{
@@ -197,15 +198,15 @@ function PageShellFrame({
                 : 'var(--color-header-pill, rgba(0, 110, 160, 0.20))',
             }}
           >
-            <motion.div
+            <m.div
               animate={{ scale: scrolled && !reduced ? 0.97 : 1 }}
               transition={reduced ? { duration: 0 } : MOTION_SPRINGS.pill}
-              className="flex h-full w-full items-center justify-between"
+              className="flex h-full w-full items-center justify-between gap-2 sm:gap-4"
             >
               {/* Left / Center Logo */}
               {centerLogo ? (
                 <>
-                  <div className="w-11 shrink-0" />
+                  <div className="w-10 sm:w-11 shrink-0" />
                   <Link
                     to="/"
                     aria-label={`${storeName} Home`}
@@ -214,7 +215,10 @@ function PageShellFrame({
                     <img
                       src={logoUrl}
                       alt={storeName}
-                      className="h-12 w-12 sm:h-14 sm:w-14 object-contain drop-shadow"
+                      width={56}
+                      height={56}
+                      fetchPriority="high"
+                      className="h-11 w-11 sm:h-14 sm:w-14 object-contain drop-shadow"
                     />
                   </Link>
                 </>
@@ -222,12 +226,16 @@ function PageShellFrame({
                 <Link
                   to="/"
                   aria-label={`${storeName} Home`}
+                  onMouseEnter={() => prefetchRoute('/')}
                   className="flex items-center shrink-0 focus-visible:outline-2 focus-visible:outline-white rounded-full transition-transform hover:scale-105 active:scale-95"
                 >
                   <img
                     src={logoUrl}
                     alt={storeName}
-                    className="h-12 w-12 sm:h-14 sm:w-14 object-contain drop-shadow"
+                    width={56}
+                    height={56}
+                    fetchPriority="high"
+                    className="h-10 w-10 sm:h-14 sm:w-14 object-contain drop-shadow"
                   />
                 </Link>
               )}
@@ -236,7 +244,7 @@ function PageShellFrame({
               {!centerLogo && (
                 <nav
                   aria-label="Primary navigation"
-                  className="flex items-center justify-center gap-[10px] min-[360px]:gap-[14px] lg:gap-8 whitespace-nowrap"
+                  className="flex-1 min-w-0 flex items-center justify-center gap-2 min-[375px]:gap-3 sm:gap-5 lg:gap-8 whitespace-nowrap"
                 >
                   {navItems.map((item) => {
                     const isActive = location.pathname === item.to;
@@ -244,7 +252,9 @@ function PageShellFrame({
                       <Link
                         key={item.to}
                         to={item.to}
-                        className={`relative font-latin uppercase whitespace-nowrap shrink-0 text-[10px] min-[360px]:text-[12px] lg:text-[15px] tracking-[0.5px] leading-none py-1 transition-opacity ${
+                        onMouseEnter={() => prefetchRoute(item.to)}
+                        onTouchStart={() => prefetchRoute(item.to)}
+                        className={`relative font-latin uppercase whitespace-nowrap shrink-0 text-[9.5px] min-[375px]:text-[11px] sm:text-[13px] lg:text-[15px] tracking-normal sm:tracking-[0.5px] leading-none py-1 transition-opacity ${
                           isActive
                             ? 'text-white'
                             : 'text-white/80 hover:text-white active:opacity-60'
@@ -252,11 +262,12 @@ function PageShellFrame({
                       >
                         {item.label}
                         {isActive && (
-                          <motion.span
-                            layoutId="header-active-underline"
+                          <m.span
+                            initial={{ scaleX: 0.4, opacity: 0 }}
+                            animate={{ scaleX: 1, opacity: 1 }}
                             transition={reduced ? { duration: 0 } : MOTION_SPRINGS.pill}
                             aria-hidden="true"
-                            className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-white"
+                            className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-white origin-center"
                           />
                         )}
                       </Link>
@@ -270,14 +281,20 @@ function PageShellFrame({
                 <button
                   ref={cartIconRef}
                   type="button"
+                  onMouseEnter={() => {
+                    void import('./CartDrawer');
+                  }}
+                  onTouchStart={() => {
+                    void import('./CartDrawer');
+                  }}
                   onClick={() => setIsCartOpen(true)}
                   aria-label="Open shopping cart"
-                  className="relative flex h-11 w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
+                  className="relative flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
                 >
-                  <ShoppingCart className="h-5 w-5" strokeWidth={2.4} />
+                  <ShoppingCart className="h-[18px] w-[18px] sm:h-5 sm:w-5" strokeWidth={2.4} />
                   <AnimatePresence mode="popLayout">
                     {totalCount > 0 && (
-                      <motion.span
+                      <m.span
                         key={`${badgeBounceKey}-${totalCount}`}
                         initial={reduced ? { opacity: 0 } : { scale: 0.5, opacity: 0 }}
                         animate={reduced ? { opacity: 1 } : { scale: [0.65, 1.2, 1], opacity: 1 }}
@@ -291,12 +308,12 @@ function PageShellFrame({
                         style={{ backgroundColor: 'var(--color-red-accent)' }}
                       >
                         {totalCount}
-                      </motion.span>
+                      </m.span>
                     )}
                   </AnimatePresence>
                 </button>
               </div>
-            </motion.div>
+            </m.div>
           </div>
         </header>
 
@@ -307,7 +324,7 @@ function PageShellFrame({
       {/* Fly-to-cart animated orbs */}
       <div className="pointer-events-none fixed inset-0 z-50">
         {flyingDots.map((dot) => (
-          <motion.div
+          <m.div
             key={dot.id}
             initial={{
               x: dot.startX - 16,
@@ -327,7 +344,7 @@ function PageShellFrame({
             {dot.imageUrl && (
               <img src={dot.imageUrl} alt="" className="h-full w-full object-cover" />
             )}
-          </motion.div>
+          </m.div>
         ))}
       </div>
 

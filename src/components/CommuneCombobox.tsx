@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertCircle, Check, ChevronDown, Search, X } from 'lucide-react';
+import { Building2, AlertCircle, Check, ChevronDown, Search, X } from 'lucide-react';
 import type { CommuneItem } from '../services/communes';
+import { normalizeLocationText } from '../data/zrOfficesData';
 
 interface CommuneComboboxProps {
   wilayaCode: number | null;
@@ -10,6 +11,7 @@ interface CommuneComboboxProps {
   error: { message: string; code?: string } | null;
   value: string;
   onChange: (value: string) => void;
+  officeCommunes?: string[];
 }
 
 function normalizeSearchText(input: string): string {
@@ -29,6 +31,7 @@ export default function CommuneCombobox({
   error,
   value,
   onChange,
+  officeCommunes = [],
 }: CommuneComboboxProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -94,9 +97,21 @@ export default function CommuneCombobox({
       );
     }
 
+    const normOffices = officeCommunes.map(normalizeLocationText).filter(Boolean);
+
     return filteredCommunes.map((c) => {
       const itemText = c.name_ar || c.name;
       const isSelected = value === itemText || value === c.name;
+      const normAr = normalizeLocationText(c.name_ar || '');
+      const normLat = normalizeLocationText(c.name || '');
+      const hasOffice =
+        normOffices.length > 0 &&
+        normOffices.some(
+          (o) =>
+            (normAr && (o === normAr || o.includes(normAr) || normAr.includes(o))) ||
+            (normLat && (o === normLat || o.includes(normLat) || normLat.includes(o)))
+        );
+
       return (
         <button
           key={c.id}
@@ -117,6 +132,12 @@ export default function CommuneCombobox({
             {c.name && c.name_ar && (
               <span dir="ltr" className="font-latin text-xs text-slate-400">
                 {c.name}
+              </span>
+            )}
+            {hasOffice && (
+              <span className="inline-flex items-center gap-0.5 rounded-md bg-[#EBF7FD] border border-[#8ED8F8]/70 px-1.5 py-0.5 font-arabic text-[10px] text-[#1B5870]">
+                <Building2 className="h-2.5 w-2.5 text-[#00AEEF]" />
+                <span>مكتب ZR</span>
               </span>
             )}
           </div>

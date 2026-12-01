@@ -1,29 +1,58 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigationType } from 'react-router-dom';
-import { AnimatePresence, MotionConfig } from 'motion/react';
+import { AnimatePresence, LazyMotion, MotionConfig, domAnimation } from 'motion/react';
 import { StoreProvider, useStore } from './context/StoreContext';
-import { CartProvider } from './context/CartContext';
+import { CartProvider, useCart } from './context/CartContext';
 import { applyPageSeo } from './lib/seo';
+import { useDelayedFlag } from './lib/useDelayedFlag';
+import { scheduleIdleTask } from './lib/prefetch';
 import SplashLogo from './components/SplashLogo';
 import PageShell from './components/PageShell';
 import { PageTransition } from './components/motion';
-import CartDrawer from './components/CartDrawer';
 import OrderModal from './components/OrderModal';
 import SectionsPage from './pages/SectionsPage';
 import HomePage from './pages/HomePage';
-import CategoryPage from './pages/CategoryPage';
 
+const CategoryPage = lazy(() => import('./pages/CategoryPage'));
 const ProductDetailPage = lazy(() => import('./pages/ProductDetailPage'));
 const CustomOrderPage = lazy(() => import('./pages/CustomOrderPage'));
 const About = lazy(() => import('./pages/About'));
 const Contact = lazy(() => import('./pages/Contact'));
 const AdminLayout = lazy(() => import('./admin/AdminLayout'));
+const CartDrawer = lazy(() => import('./components/CartDrawer'));
 
 function RouteLoadingFallback() {
+  const { bootSplashActive } = useStore();
+  const showSpinner = useDelayedFlag(!bootSplashActive, 150);
+  if (bootSplashActive || !showSpinner) {
+    return <div className="min-h-[50vh]" aria-hidden="true" />;
+  }
   return (
     <div className="min-h-[50vh] flex items-center justify-center p-6">
       <div className="h-8 w-8 rounded-full border-[3px] border-[#00AEEF]/30 border-t-[#00AEEF] animate-spin" />
     </div>
+  );
+}
+
+function CartDrawerHost() {
+  const { isCartOpen, totalCount } = useCart();
+  const [mounted, setMounted] = useState(false);
+
+  useEffect(() => {
+    if (isCartOpen || totalCount > 0) {
+      setMounted(true);
+      return;
+    }
+    return scheduleIdleTask(() => {
+      setMounted(true);
+    }, 1800);
+  }, [isCartOpen, totalCount]);
+
+  if (!mounted) return null;
+  return (
+    <Suspense fallback={null}>
+      <CartDrawer />
+    </Suspense>
   );
 }
 
@@ -39,9 +68,11 @@ function StorefrontRoutes() {
   const navType = useNavigationType();
   const isAdminRoute = location.pathname.startsWith('/admin');
 
-  const handleExitComplete = useCallback(() => {
-    scrollToTopInstant();
-  }, []);
+  useEffect(() => {
+    if (!isAdminRoute && navType !== 'POP') {
+      scrollToTopInstant();
+    }
+  }, [location.pathname, isAdminRoute, navType]);
 
   useEffect(() => {
     if (isAdminRoute) {
@@ -65,6 +96,8 @@ function StorefrontRoutes() {
         <img
           src={settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp'}
           alt={settings.store_name}
+          width={96}
+          height={96}
           className="h-24 w-24 object-contain mb-4"
         />
         <h1 dir="ltr" className="font-latin text-2xl text-[#00AEEF]">
@@ -108,11 +141,7 @@ function StorefrontRoutes() {
     <>
       <SplashLogo />
       <PageShell isRootShell centerLogo={centerLogo} mirrorBg={mirrorBg}>
-        <AnimatePresence
-          mode="wait"
-          custom={pageTransitionMode}
-          onExitComplete={handleExitComplete}
-        >
+        <AnimatePresence mode="popLayout" custom={pageTransitionMode}>
           <PageTransition key={routeTransitionKey} mode={pageTransitionMode}>
             <Suspense fallback={<RouteLoadingFallback />}>
               <Routes location={location}>
@@ -134,7 +163,7 @@ function StorefrontRoutes() {
           </PageTransition>
         </AnimatePresence>
       </PageShell>
-      <CartDrawer />
+      <CartDrawerHost />
       <OrderModal />
     </>
   );
@@ -142,14 +171,16 @@ function StorefrontRoutes() {
 
 export default function App() {
   return (
-    <MotionConfig reducedMotion="never">
-      <StoreProvider>
-        <CartProvider>
-          <BrowserRouter>
-            <StorefrontRoutes />
-          </BrowserRouter>
-        </CartProvider>
-      </StoreProvider>
-    </MotionConfig>
+    <LazyMotion features={domAnimation}>
+      <MotionConfig reducedMotion="never">
+        <StoreProvider>
+          <CartProvider>
+            <BrowserRouter>
+              <StorefrontRoutes />
+            </BrowserRouter>
+          </CartProvider>
+        </StoreProvider>
+      </MotionConfig>
+    </LazyMotion>
   );
 }

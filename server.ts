@@ -117,6 +117,88 @@ async function startServer() {
     }
   });
 
+  // Same-origin fallback proxy for Supabase REST / Auth / Storage when browser direct fetch fails
+  app.all('/sb-proxy/*', async (req, res) => {
+    res.setHeader('x-sb-proxy', '1');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    try {
+      const splat = ((req.params as Record<string, string>)[0] || '').replace(/^\/+/, '');
+      if (!splat || splat.includes('..')) {
+        res.status(400).json({ message: 'Invalid proxy path' });
+        return;
+      }
+      const qIndex = req.originalUrl.indexOf('?');
+      const search = qIndex >= 0 ? req.originalUrl.slice(qIndex) : '';
+      const targetUrl = `${supabaseUrl.replace(/\/+$/, '')}/${splat}${search}`;
+
+      const forwardHeaders = new Headers();
+      const allowedHeaders = [
+        'apikey',
+        'authorization',
+        'content-type',
+        'prefer',
+        'range',
+        'accept',
+        'accept-profile',
+        'content-profile',
+        'x-client-info',
+        'x-upsert',
+      ];
+      for (const h of allowedHeaders) {
+        const val = req.headers[h];
+        if (typeof val === 'string' && val.length > 0) {
+          forwardHeaders.set(h, val);
+        }
+      }
+      if (!forwardHeaders.has('apikey')) {
+        forwardHeaders.set('apikey', supabaseKey);
+      }
+
+      let bodyBuffer: Buffer | undefined;
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        const chunks: Buffer[] = [];
+        for await (const chunk of req) {
+          chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        if (chunks.length > 0) {
+          bodyBuffer = Buffer.concat(chunks);
+        }
+      }
+
+      const upstreamRes = await fetch(targetUrl, {
+        method: req.method,
+        headers: forwardHeaders,
+        body: bodyBuffer ? new Uint8Array(bodyBuffer) : undefined,
+      });
+
+      res.status(upstreamRes.status);
+      const copyHeaders = [
+        'content-type',
+        'content-range',
+        'preference-applied',
+        'content-location',
+        'etag',
+        'cache-control',
+      ];
+      for (const h of copyHeaders) {
+        const v = upstreamRes.headers.get(h);
+        if (v) res.setHeader(h, v);
+      }
+
+      const respBuf = Buffer.from(await upstreamRes.arrayBuffer());
+      res.send(respBuf);
+    } catch (err) {
+      console.error('Supabase proxy error:', err);
+      res.status(502).json({
+        code: 'proxy_error',
+        message: err instanceof Error ? err.message : 'Supabase proxy failed',
+      });
+    }
+  });
+
   if (!isProd) {
     const vite = await createViteServer({
       server: { middlewareMode: true, hmr: false, ws: false },

@@ -1,4 +1,16 @@
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  CACHE_TTL,
+  createDebouncer,
+  dedupeInFlight,
+  getCachedData,
+  hasCachedData,
+  isAbortError,
+  isNetworkError,
+  removeCachedData,
+  scheduleIdleRealtime,
+  setCachedData,
+} from '../lib/cache';
 import { fetchEnabledWilayas } from './delivery';
 import {
   DEFAULT_PUZZLE_CONFIG,
@@ -14,6 +26,8 @@ import type {
   PuzzleConfig,
   SectionItem,
   StoreSettings,
+  WilayaDeliveryMode,
+  ZrOffice,
 } from '../types/store';
 import { convertImageToWebP } from '../utils/imageWebp';
 
@@ -23,6 +37,46 @@ export interface StorefrontSnapshot {
   deliveryRates: DeliveryRate[];
   usingDemoFallback: boolean;
   sectionsError?: string | null;
+}
+
+const SNAPSHOT_CACHE_KEY = 'storefront:snapshot';
+const SETTINGS_CACHE_KEY = 'settings';
+
+export function hasCachedStorefrontSnapshot(): boolean {
+  return hasCachedData(SNAPSHOT_CACHE_KEY);
+}
+
+export function getInitialStorefrontSnapshot(): {
+  snapshot: StorefrontSnapshot;
+  fromCache: boolean;
+} {
+  const cached = getCachedData<StorefrontSnapshot>(SNAPSHOT_CACHE_KEY);
+  if (cached && cached.settings && Array.isArray(cached.sections)) {
+    return {
+      snapshot: {
+        settings: cached.settings,
+        sections: cached.sections.length > 0 ? cached.sections : DEMO_SECTIONS,
+        deliveryRates: Array.isArray(cached.deliveryRates) ? cached.deliveryRates : [],
+        usingDemoFallback: Boolean(cached.usingDemoFallback),
+        sectionsError: cached.sectionsError ?? null,
+      },
+      fromCache: true,
+    };
+  }
+  return {
+    snapshot: {
+      settings: DEFAULT_STORE_SETTINGS,
+      sections: DEMO_SECTIONS,
+      deliveryRates: [],
+      usingDemoFallback: true,
+    },
+    fromCache: false,
+  };
+}
+
+export function invalidateStorefrontCache(): void {
+  removeCachedData(SNAPSHOT_CACHE_KEY);
+  removeCachedData(SETTINGS_CACHE_KEY);
 }
 
 function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSettings {
@@ -287,12 +341,39 @@ function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSetti
           };
         }
         break;
+      case 'wilaya_delivery_modes':
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          const cleanModes: Record<string, WilayaDeliveryMode> = {};
+          for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+            if (v === 'both' || v === 'home_only' || v === 'desk_only') {
+              cleanModes[String(k)] = v;
+            }
+          }
+          merged.wilaya_delivery_modes = cleanModes;
+        }
+        break;
+      case 'zr_offices':
+        if (Array.isArray(val)) {
+          merged.zr_offices = val
+            .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+            .map((item, idx) => ({
+              id: String(item.id || `zr-${idx}`),
+              wilaya_code: Number(item.wilaya_code || 0),
+              commune: String(item.commune || '').trim(),
+              name: String(item.name || '').trim(),
+              address: item.address ? String(item.address).trim() : '',
+              phone: item.phone ? String(item.phone).trim() : '',
+              active: item.active !== false,
+            }))
+            .filter((o) => o.wilaya_code > 0 && (o.name || o.commune));
+        }
+        break;
     }
   }
   return merged;
 }
 
-export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
+export async function fetchStorefrontSnapshot(signal?: AbortSignal): Promise<StorefrontSnapshot> {
   if (!isSupabaseConfigured || !supabase) {
     return {
       settings: DEFAULT_STORE_SETTINGS,
@@ -302,71 +383,139 @@ export async function fetchStorefrontSnapshot(): Promise<StorefrontSnapshot> {
     };
   }
 
-  try {
-    const [settingsRes, sectionsRes, deliveryRes] = await Promise.all([
-      supabase.from('settings').select('key, value'),
-      supabase.from('sections').select('*').eq('active', true).order('sort_order', { ascending: true }),
-      fetchEnabledWilayas(),
-    ]);
+  return dedupeInFlight<StorefrontSnapshot>(
+    SNAPSHOT_CACHE_KEY,
+    async (internalSignal) => {
+      try {
+        const settingsQuery = supabase
+          .from('settings')
+          .select('key, value')
+          .abortSignal(internalSignal);
+        const sectionsQuery = supabase
+          .from('sections')
+          .select('*')
+          .eq('active', true)
+          .order('sort_order', { ascending: true })
+          .abortSignal(internalSignal);
 
-    const queryResults = [
-      ['settings', settingsRes.error],
-      ['sections', sectionsRes.error],
-      ['delivery_rates', deliveryRes.error],
-    ] as const;
+        const [settingsRes, sectionsRes, deliveryRes] = await Promise.all([
+          settingsQuery,
+          sectionsQuery,
+          fetchEnabledWilayas(internalSignal),
+        ]);
 
-    for (const [tbl, qErr] of queryResults) {
-      if (qErr) {
-        console.error(`[Supabase ${tbl} Error]`, {
-          code: qErr.code,
-          message: qErr.message,
-        });
+        const cachedSnapshot = getCachedData<StorefrontSnapshot>(SNAPSHOT_CACHE_KEY);
+
+        const queryResults = [
+          ['settings', settingsRes.error],
+          ['sections', sectionsRes.error],
+          ['delivery_rates', deliveryRes.error],
+        ] as const;
+
+        for (const [tbl, qErr] of queryResults) {
+          if (!qErr || isAbortError(qErr)) continue;
+          if (isNetworkError(qErr)) {
+            console.warn(`[Supabase ${tbl} network fallback]`, qErr.message);
+          } else {
+            console.error(`[Supabase ${tbl} Error]`, {
+              code: qErr.code,
+              message: qErr.message,
+            });
+          }
+        }
+
+        const settingsRows = settingsRes.data || [];
+        const sections = (sectionsRes.data as SectionItem[]) || [];
+        const deliveryRates =
+          deliveryRes.rates.length > 0
+            ? deliveryRes.rates
+            : cachedSnapshot?.deliveryRates || [];
+
+        const isSectionsNetworkErr = isNetworkError(sectionsRes.error);
+        const sectionsErrStr =
+          sectionsRes.error && !isSectionsNetworkErr
+            ? `${sectionsRes.error.code || 'sections_error'}: ${sectionsRes.error.message}`
+            : null;
+
+        const nextSnapshot: StorefrontSnapshot = {
+          settings:
+            settingsRows.length > 0
+              ? mergeSettings(settingsRows)
+              : cachedSnapshot?.settings || DEFAULT_STORE_SETTINGS,
+          sections:
+            sections.length > 0
+              ? sections
+              : cachedSnapshot?.sections && cachedSnapshot.sections.length > 0
+                ? cachedSnapshot.sections
+                : DEMO_SECTIONS,
+          deliveryRates,
+          usingDemoFallback:
+            Boolean(settingsRes.error && !cachedSnapshot) ||
+            Boolean(sectionsRes.error && !cachedSnapshot),
+          sectionsError: sectionsErrStr,
+        };
+
+        if (!settingsRes.error && !sectionsRes.error) {
+          setCachedData(SNAPSHOT_CACHE_KEY, nextSnapshot, CACHE_TTL.STATIC);
+          setCachedData(SETTINGS_CACHE_KEY, nextSnapshot.settings, CACHE_TTL.STATIC);
+        }
+
+        return nextSnapshot;
+      } catch (err) {
+        if (isAbortError(err)) {
+          throw err;
+        }
+        const errMsg = err instanceof Error ? err.message : String(err);
+        if (isNetworkError(err)) {
+          console.warn('[Supabase Storefront Snapshot network fallback]', errMsg);
+        } else {
+          console.error('[Supabase Storefront Snapshot Error]', {
+            code: 'snapshot_error',
+            message: errMsg,
+          });
+        }
+        const cached = getCachedData<StorefrontSnapshot>(SNAPSHOT_CACHE_KEY);
+        if (cached) return cached;
+        return {
+          settings: DEFAULT_STORE_SETTINGS,
+          sections: DEMO_SECTIONS,
+          deliveryRates: [],
+          usingDemoFallback: true,
+          sectionsError: isNetworkError(err) ? null : `snapshot_error: ${errMsg}`,
+        };
       }
-    }
-
-    const settingsRows = settingsRes.data || [];
-    const sections = (sectionsRes.data as SectionItem[]) || [];
-    const deliveryRates = deliveryRes.rates;
-
-    const sectionsErrStr = sectionsRes.error
-      ? `${sectionsRes.error.code || 'sections_error'}: ${sectionsRes.error.message}`
-      : null;
-
-    return {
-      settings: settingsRows.length > 0 ? mergeSettings(settingsRows) : DEFAULT_STORE_SETTINGS,
-      sections: sections.length > 0 ? sections : DEMO_SECTIONS,
-      deliveryRates,
-      usingDemoFallback: false,
-      sectionsError: sectionsErrStr,
-    };
-  } catch (err) {
-    const errMsg = err instanceof Error ? err.message : String(err);
-    console.error('[Supabase Storefront Snapshot Error]', { code: 'snapshot_error', message: errMsg });
-    return {
-      settings: DEFAULT_STORE_SETTINGS,
-      sections: DEMO_SECTIONS,
-      deliveryRates: [],
-      usingDemoFallback: true,
-      sectionsError: `snapshot_error: ${errMsg}`,
-    };
-  }
+    },
+    signal
+  );
 }
 
 export function subscribeToStorefrontChanges(onUpdate: () => void): () => void {
   if (!isSupabaseConfigured || !supabase) return () => {};
 
-  const tables = ['settings', 'sections', 'delivery_rates'];
+  const debouncer = createDebouncer(() => {
+    invalidateStorefrontCache();
+    onUpdate();
+  }, 500);
 
-  const channel = supabase.channel('public-storefront-live');
-  for (const table of tables) {
-    channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
-      onUpdate();
-    });
-  }
-  channel.subscribe();
+  const cancelIdle = scheduleIdleRealtime(() => {
+    if (!supabase) return () => {};
+    const tables = ['settings', 'sections', 'delivery_rates'];
+    const channel = supabase.channel('public-storefront-live');
+    for (const table of tables) {
+      channel.on('postgres_changes', { event: '*', schema: 'public', table }, () => {
+        debouncer.trigger();
+      });
+    }
+    channel.subscribe();
+
+    return () => {
+      supabase?.removeChannel(channel);
+    };
+  }, 1000);
 
   return () => {
-    supabase?.removeChannel(channel);
+    debouncer.cancel();
+    cancelIdle();
   };
 }
 

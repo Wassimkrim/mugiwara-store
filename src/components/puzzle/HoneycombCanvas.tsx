@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Move, RefreshCw, RotateCcw, Trash2, X, ZoomIn, ZoomOut } from 'lucide-react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { optimizeStorageUrl } from '../../lib/media';
 import { useAppReducedMotion } from '../../lib/motion';
 import type { Product, PuzzleCell, PuzzleConfig } from '../../types/store';
@@ -245,7 +245,7 @@ export default function HoneycombCanvas({
                   />
 
                   {cell ? (
-                    <motion.g
+                    <m.g
                       key={'product_id' in cell ? `${slot.slot}-${cell.product_id}` : `${slot.slot}-${cell.custom_path}`}
                       initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
                       animate={{ opacity: isMovingSource ? 0.65 : 1, scale: 1 }}
@@ -275,7 +275,7 @@ export default function HoneycombCanvas({
                           </text>
                         </g>
                       )}
-                    </motion.g>
+                    </m.g>
                   ) : (
                     isNextTarget && (
                       <text x={slot.cx} y={slot.cy + 5} textAnchor="middle" fontSize="15" fontWeight="800" fill="#00AEEF" pointerEvents="none">

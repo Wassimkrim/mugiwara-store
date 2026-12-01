@@ -1,14 +1,28 @@
+import { useEffect } from 'react';
 import PageShell from '../components/PageShell';
 import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
 import { useStore } from '../context/StoreContext';
+import { prefetchRoute, scheduleIdleTask } from '../lib/prefetch';
 import { getCanonicalUrl, resolveAbsoluteUrl, usePageSeo } from '../lib/seo';
 
 export default function SectionsPage() {
-  const { settings, sectionsError } = useStore();
+  const { settings, sections, sectionsError } = useStore();
   const storeName = settings.store_name || 'MUGIWARA STORE';
   const description =
     'Shop custom printed mugs, magic mugs, anime posters, and infinite puzzle frames in Algeria with fast 58-wilaya delivery.';
+
+  useEffect(() => {
+    return scheduleIdleTask(() => {
+      sections.slice(0, 4).forEach((sec) => {
+        const target =
+          sec.slug === 'mugs' && (!sec.link || sec.link === '/') ? '/mugs' : sec.link || '/';
+        if (target && target !== '/') {
+          prefetchRoute(target);
+        }
+      });
+    }, 900);
+  }, [sections]);
 
   usePageSeo({
     title: `${storeName} | Mugs, Posters & Custom Orders`,

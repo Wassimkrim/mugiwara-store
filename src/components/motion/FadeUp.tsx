@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import {
   MOTION_DURATIONS,
   MOTION_EASE,
@@ -23,7 +23,7 @@ export default function FadeUp({
   const reduced = useAppReducedMotion();
 
   return (
-    <motion.div
+    <m.div
       initial={reduced ? { opacity: 0 } : { opacity: 0, y: distance }}
       whileInView={reduced ? { opacity: 1 } : { opacity: 1, y: 0 }}
       viewport={VIEWPORT_ONCE}
@@ -35,6 +35,6 @@ export default function FadeUp({
       className={className}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }

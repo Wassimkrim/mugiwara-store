@@ -520,14 +520,15 @@ export default function ProductFormModal({
               multiple
               maxImages={6}
               folder="products"
+              hexagonMode={activeSection === 'puzzle'}
               label={
                 activeSection === 'puzzle'
-                  ? 'صور التصميم السداسي الأساسية (الصورة المربعة 1:1 للسداسي توضع في الخانة الأولى أو الثانية)'
+                  ? 'صور التصميم السداسي الأساسية (يتم ضبط الحجم والموضع داخل الشكل السداسي تلقائياً)'
                   : 'صور المنتج الأساسية (حتى 6 صور — اسحب للترتيب)'
               }
               ratioHint={
                 activeSection === 'puzzle'
-                  ? 'صورة مربعة 1:1 للسداسي'
+                  ? 'تعديل الحجم والتحريك داخل السداسي'
                   : 'الموصى به: 1000 × 1000 بكسل (مربع 1:1، بحد أدنى 800 × 800)'
               }
               values={form.images || []}

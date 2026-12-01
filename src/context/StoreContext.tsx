@@ -1,10 +1,9 @@
-import React, { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
-import {
-  DEFAULT_STORE_SETTINGS,
-  DEMO_SECTIONS,
-} from '../data/demoData';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react';
+import { getBootState, subscribeBootState } from '../lib/boot';
+import { isAbortError, stableHash } from '../lib/cache';
 import {
   fetchStorefrontSnapshot,
+  getInitialStorefrontSnapshot,
   subscribeToStorefrontChanges,
   type StorefrontSnapshot,
 } from '../services/storeService';
@@ -27,7 +26,8 @@ interface OrderModalState {
 
 interface StoreContextValue extends StorefrontSnapshot {
   loading: boolean;
-  refreshStorefront: () => Promise<void>;
+  bootSplashActive: boolean;
+  refreshStorefront: (signal?: AbortSignal) => Promise<void>;
   orderModal: OrderModalState;
   openSingleProductOrder: (
     product: Product,
@@ -104,7 +104,7 @@ export function applyDynamicTheme(settings: StoreSettings) {
   };
 
   if (latinCfg.family) {
-    root.style.setProperty('--font-latin', `"${latinCfg.family}", sans-serif`);
+    root.style.setProperty('--font-latin', `"${latinCfg.family}", "Barlow Fallback", sans-serif`);
   }
   root.style.setProperty('--font-latin-weight', String(latinCfg.weight || 800));
 
@@ -126,9 +126,13 @@ export function applyDynamicTheme(settings: StoreSettings) {
   const fontScale = localScale ? parseFloat(localScale) : (typeof settings.font_scale === 'number' ? settings.font_scale : 1);
   root.style.setProperty('--font-scale', String(fontScale));
 
-  // Google Fonts dynamic loader
+  // Google Fonts dynamic loader: load ONLY if admin chose a non-default Google font
   const googleFamilies: string[] = [];
-  if (latinCfg.source === 'google' && latinCfg.family) {
+  if (
+    latinCfg.source === 'google' &&
+    latinCfg.family &&
+    latinCfg.family.toLowerCase() !== 'barlow'
+  ) {
     googleFamilies.push(
       `family=${encodeURIComponent(latinCfg.family)}:wght@400;500;600;700;800`
     );
@@ -136,7 +140,8 @@ export function applyDynamicTheme(settings: StoreSettings) {
   if (
     arabicCfg.source === 'google' &&
     arabicCfg.family &&
-    arabicCfg.family !== 'Abdo Logo'
+    arabicCfg.family !== 'Abdo Logo' &&
+    arabicCfg.family.toLowerCase() !== 'cairo'
   ) {
     googleFamilies.push(
       `family=${encodeURIComponent(arabicCfg.family)}:wght@400;500;600;700;800`
@@ -146,25 +151,21 @@ export function applyDynamicTheme(settings: StoreSettings) {
   const googleLinkId = 'mugiwara-google-fonts';
   let linkEl = document.getElementById(googleLinkId) as HTMLLinkElement | null;
   if (googleFamilies.length > 0) {
+    const nextHref = `https://fonts.googleapis.com/css2?${googleFamilies.join('&')}&display=swap`;
     if (!linkEl) {
       linkEl = document.createElement('link');
       linkEl.id = googleLinkId;
       linkEl.rel = 'stylesheet';
+      linkEl.href = nextHref;
       document.head.appendChild(linkEl);
+    } else if (linkEl.href !== nextHref) {
+      linkEl.href = nextHref;
     }
-    linkEl.href = `https://fonts.googleapis.com/css2?${googleFamilies.join('&')}&display=swap`;
   } else if (linkEl) {
     linkEl.remove();
   }
 
   // Uploaded font @font-face loader
-  const styleId = 'mugiwara-dynamic-fonts';
-  let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
-  if (!styleEl) {
-    styleEl = document.createElement('style');
-    styleEl.id = styleId;
-    document.head.appendChild(styleEl);
-  }
   const rules: string[] = [];
   if (latinCfg.source === 'file' && latinCfg.url) {
     rules.push(`
@@ -190,7 +191,21 @@ export function applyDynamicTheme(settings: StoreSettings) {
       }
     `);
   }
-  styleEl.textContent = rules.join('\n');
+  const styleId = 'mugiwara-dynamic-fonts';
+  const nextStyleText = rules.join('\n');
+  let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+  if (nextStyleText.trim()) {
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+    if (styleEl.textContent !== nextStyleText) {
+      styleEl.textContent = nextStyleText;
+    }
+  } else if (styleEl) {
+    styleEl.remove();
+  }
 
   const fav = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;
   if (fav && settings.favicon_url) {
@@ -199,32 +214,74 @@ export function applyDynamicTheme(settings: StoreSettings) {
 }
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
-  const [snapshot, setSnapshot] = useState<StorefrontSnapshot>({
-    settings: DEFAULT_STORE_SETTINGS,
-    sections: DEMO_SECTIONS,
-    deliveryRates: [],
-    usingDemoFallback: true,
-  });
-  const [loading, setLoading] = useState(true);
+  const initialBootRef = useRef<{ snapshot: StorefrontSnapshot; fromCache: boolean } | null>(null);
+  if (initialBootRef.current === null) {
+    initialBootRef.current = getInitialStorefrontSnapshot();
+  }
+
+  const [snapshot, setSnapshot] = useState<StorefrontSnapshot>(initialBootRef.current.snapshot);
+  const [loading, setLoading] = useState(!initialBootRef.current.fromCache);
+  const [bootSplashActive, setBootSplashActive] = useState(() => getBootState().splashBlocking);
   const [orderModal, setOrderModal] = useState<OrderModalState>({
     open: false,
     items: [],
   });
   const cartIconRef = useRef<HTMLButtonElement | null>(null);
+  const snapshotHashRef = useRef<string>(
+    initialBootRef.current.fromCache ? stableHash(initialBootRef.current.snapshot) : ''
+  );
+  const appliedSettingsHashRef = useRef<string>('');
 
-  const refreshStorefront = useCallback(async () => {
-    const data = await fetchStorefrontSnapshot();
-    setSnapshot(data);
-    applyDynamicTheme(data.settings);
-    setLoading(false);
+  useLayoutEffect(() => {
+    const initialHash = stableHash(initialBootRef.current!.snapshot.settings);
+    if (appliedSettingsHashRef.current !== initialHash) {
+      applyDynamicTheme(initialBootRef.current!.snapshot.settings);
+      appliedSettingsHashRef.current = initialHash;
+    }
   }, []);
 
   useEffect(() => {
-    refreshStorefront();
-    const unsubscribe = subscribeToStorefrontChanges(() => {
-      refreshStorefront();
+    setBootSplashActive(getBootState().splashBlocking);
+    return subscribeBootState(() => {
+      setBootSplashActive(getBootState().splashBlocking);
     });
-    return unsubscribe;
+  }, []);
+
+  const refreshStorefront = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const data = await fetchStorefrontSnapshot(signal);
+      if (signal?.aborted) return;
+
+      const nextHash = stableHash(data);
+      if (nextHash !== snapshotHashRef.current) {
+        snapshotHashRef.current = nextHash;
+        setSnapshot(data);
+      }
+
+      const nextSettingsHash = stableHash(data.settings);
+      if (nextSettingsHash !== appliedSettingsHashRef.current) {
+        appliedSettingsHashRef.current = nextSettingsHash;
+        applyDynamicTheme(data.settings);
+      }
+    } catch (err) {
+      if (isAbortError(err)) return;
+    } finally {
+      if (!signal?.aborted) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void refreshStorefront(controller.signal);
+    const unsubscribe = subscribeToStorefrontChanges(() => {
+      void refreshStorefront();
+    });
+    return () => {
+      controller.abort();
+      unsubscribe();
+    };
   }, [refreshStorefront]);
 
   const openSingleProductOrder = useCallback(
@@ -313,6 +370,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       value={{
         ...snapshot,
         loading,
+        bootSplashActive,
         refreshStorefront,
         orderModal,
         openSingleProductOrder,

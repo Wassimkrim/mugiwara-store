@@ -196,8 +196,9 @@ export default function ProductVariantsEditor({
                     multiple
                     maxImages={6}
                     folder="products"
+                    hexagonMode={section === 'puzzle'}
                     label={sectionImageLabel}
-                    ratioHint="مربعة 1:1"
+                    ratioHint={section === 'puzzle' ? 'تعديل الحجم والتحريك داخل السداسي' : 'مربعة 1:1'}
                     values={draft.images || []}
                     onChange={(images) => updateDraft({ images })}
                   />

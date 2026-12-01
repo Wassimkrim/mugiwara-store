@@ -1,12 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import type { Product, ProductType } from '../types/store';
 import { useCart } from '../context/CartContext';
 import { useStore } from '../context/StoreContext';
 import { optimizeStorageUrl } from '../lib/media';
 import { useAppReducedMotion } from '../lib/motion';
+import { prefetchProduct } from '../lib/prefetch';
 import {
   getAvailableProductSizes,
   getAvailableProductVariants,
@@ -19,6 +20,9 @@ interface ProductCardProps {
   productTypes?: ProductType[];
   index?: number;
 }
+
+const HEXAGON_CLIP_PATH =
+  'polygon(50% 2%, 93.3% 26%, 93.3% 74%, 50% 98%, 6.7% 74%, 6.7% 26%)';
 
 export function computeDiscountPercent(price: number, oldPrice: number | null): number {
   if (!oldPrice || oldPrice <= price) return 0;
@@ -34,6 +38,7 @@ export default function ProductCard({
   const { settings, cartIconRef } = useStore();
   const imgBoxRef = useRef<HTMLDivElement | null>(null);
   const [plusRotated, setPlusRotated] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
   const prefersReducedMotion = useAppReducedMotion();
 
   const discount = computeDiscountPercent(product.price, product.old_price);
@@ -96,39 +101,56 @@ export default function ProductCard({
     : 'h-full w-full object-cover transition-transform duration-300 group-hover:scale-108';
 
   return (
-    <motion.div
-      initial={prefersReducedMotion || index >= 6 ? false : { opacity: 0, y: 10 }}
+    <m.div
+      initial={prefersReducedMotion || index >= 8 ? false : { opacity: 0, y: 10 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 'some' }}
       transition={{
         duration: 0.2,
-        delay: index < 6 ? Math.min(index * 0.02, 0.12) : 0,
+        delay: index < 8 ? Math.min(index * 0.02, 0.14) : 0,
       }}
       whileHover={prefersReducedMotion ? undefined : { y: -3 }}
       className="group"
     >
       <div className={cardHoverClass}>
-        {/* Square image container (#7A7A7A placeholder when no image) */}
+        {/* Square image container (Hexagon clip for puzzle section, #7A7A7A placeholder otherwise) */}
         <div
           ref={imgBoxRef}
-          className="relative aspect-square w-full overflow-hidden rounded-[11px] bg-[#7A7A7A]"
+          className={`relative aspect-square w-full overflow-hidden rounded-[11px] ${
+            isPuzzle ? 'bg-[#EBF7FD] p-1.5 sm:p-2' : 'bg-[#7A7A7A]'
+          }`}
         >
           <Link
             to={`/product/${product.id}`}
+            onMouseEnter={() => prefetchProduct(product.id)}
+            onTouchStart={() => prefetchProduct(product.id)}
             className="block h-full w-full focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
+            style={
+              isPuzzle
+                ? { filter: 'drop-shadow(0 3px 8px rgba(0, 110, 160, 0.18))' }
+                : undefined
+            }
           >
-            {mainImage ? (
-              <img
-                src={mainImage}
-                alt={product.name}
-                loading="lazy"
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className={imageHoverClass}
-              />
-            ) : (
-              <div className="h-full w-full bg-[#7A7A7A]" aria-hidden="true" />
-            )}
+            <div
+              className="h-full w-full overflow-hidden bg-[#7A7A7A]"
+              style={isPuzzle ? { clipPath: HEXAGON_CLIP_PATH } : undefined}
+            >
+              {mainImage ? (
+                <img
+                  src={mainImage}
+                  alt={product.name}
+                  width={500}
+                  height={500}
+                  loading={index < 4 ? 'eager' : 'lazy'}
+                  decoding="async"
+                  referrerPolicy="no-referrer"
+                  onLoad={() => setImgLoaded(true)}
+                  className={`${imageHoverClass} ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
+                />
+              ) : (
+                <div className="h-full w-full bg-[#7A7A7A]" aria-hidden="true" />
+              )}
+            </div>
 
             {/* Out of stock overlay if needed */}
             {!product.in_stock && (
@@ -158,33 +180,35 @@ export default function ProductCard({
             aria-label={`Add ${product.name} to cart`}
             className="absolute bottom-1.5 right-1.5 z-10 flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-full bg-black text-white shadow-md hover:bg-neutral-800 active:scale-90 disabled:opacity-40 transition-all cursor-pointer"
           >
-            <motion.span
+            <m.span
               animate={{ rotate: plusRotated ? 180 : 0, scale: plusRotated ? 1.2 : 1 }}
               transition={{ duration: 0.25 }}
               className="flex items-center justify-center"
             >
               <Plus className="h-4 w-4" strokeWidth={3} />
-            </motion.span>
+            </m.span>
           </button>
         </div>
 
         {/* Product Name (small, bold, uppercase, blue #00A3E0) + Price (black) */}
         <Link
           to={`/product/${product.id}`}
+          onMouseEnter={() => prefetchProduct(product.id)}
+          onTouchStart={() => prefetchProduct(product.id)}
           className="block mt-1.5 px-0.5 pb-0.5 focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
         >
           <h3
-            className="font-latin text-[10px] sm:text-[11.5px] uppercase leading-tight truncate"
+            className="font-latin text-[10px] sm:text-[11.5px] uppercase leading-tight truncate min-h-[14px]"
             style={{ color: 'var(--color-product-title)' }}
             title={product.name}
           >
             {product.name}
           </h3>
-          <p className="font-latin text-[10.5px] sm:text-[12px] text-black leading-tight mt-0.5 tabular-nums">
+          <p className="font-latin text-[15px] sm:text-[17px] font-extrabold text-black leading-tight mt-1 tabular-nums min-h-[21px]">
             {product.price} {currency}
           </p>
         </Link>
       </div>
-    </motion.div>
+    </m.div>
   );
 }

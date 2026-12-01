@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { Upload } from 'lucide-react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { useAppReducedMotion } from '../../lib/motion';
 import { validatePuzzleImageFile } from './puzzleLayout';
 
@@ -43,7 +43,7 @@ export default function CustomHexAddCard({
   };
 
   return (
-    <motion.div
+    <m.div
       initial={prefersReducedMotion ? false : { opacity: 0, y: 12 }}
       whileInView={{ opacity: 1, y: 0 }}
       viewport={{ once: true, amount: 'some' }}
@@ -144,6 +144,6 @@ export default function CustomHexAddCard({
           className="hidden"
         />
       </div>
-    </motion.div>
+    </m.div>
   );
 }

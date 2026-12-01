@@ -1,10 +1,6 @@
 import React from 'react';
-import { motion, type TargetAndTransition, type Variants } from 'motion/react';
-import {
-  MOTION_DURATIONS,
-  MOTION_EASE,
-  useAppReducedMotion,
-} from '../../lib/motion';
+import { m, type TargetAndTransition, type Variants } from 'motion/react';
+import { useAppReducedMotion } from '../../lib/motion';
 
 export interface PageTransitionMode {
   isPop?: boolean;
@@ -27,47 +23,36 @@ export default function PageTransition({
 
   const variants: Variants = {
     initial: (c?: PageTransitionMode): TargetAndTransition => {
-      const m = c || mode;
-      if (m?.isPop || m?.skipOuterEnter) {
-        return { opacity: 1, y: 0 };
+      const mMode = c || mode;
+      if (mMode?.isPop || mMode?.skipOuterEnter) {
+        return { opacity: 1 };
       }
-      if (reduced || m?.lowMotionFade) {
-        return { opacity: 0 };
-      }
-      return { opacity: 0, y: 12 };
+      return { opacity: 0 };
     },
     animate: (c?: PageTransitionMode): TargetAndTransition => {
-      const m = c || mode;
-      if (m?.isPop || m?.skipOuterEnter) {
-        return { opacity: 1, y: 0, transition: { duration: 0 } };
-      }
-      if (reduced || m?.lowMotionFade) {
-        return { opacity: 1, transition: { duration: MOTION_DURATIONS.reduced } };
+      const mMode = c || mode;
+      if (mMode?.isPop || mMode?.skipOuterEnter) {
+        return { opacity: 1, transition: { duration: 0 } };
       }
       return {
         opacity: 1,
-        y: 0,
-        transition: { duration: MOTION_DURATIONS.page, ease: MOTION_EASE.out },
+        transition: { duration: reduced ? 0.1 : 0.16, ease: 'easeOut' },
       };
     },
     exit: (c?: PageTransitionMode): TargetAndTransition => {
-      const m = c || mode;
-      if (m?.isPop) {
-        return { opacity: 1, y: 0, transition: { duration: 0 } };
-      }
-      if (reduced || m?.lowMotionFade) {
-        return { opacity: 0, transition: { duration: MOTION_DURATIONS.reduced } };
+      const mMode = c || mode;
+      if (mMode?.isPop) {
+        return { opacity: 1, transition: { duration: 0 } };
       }
       return {
         opacity: 0,
-        y: -8,
-        transition: { duration: MOTION_DURATIONS.pageExit, ease: MOTION_EASE.out },
+        transition: { duration: reduced ? 0.08 : 0.12, ease: 'easeOut' },
       };
     },
   };
 
   return (
-    <motion.div
+    <m.div
       custom={mode}
       variants={variants}
       initial={mode?.isPop || mode?.skipOuterEnter ? false : 'initial'}
@@ -76,6 +61,6 @@ export default function PageTransition({
       className={className}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }

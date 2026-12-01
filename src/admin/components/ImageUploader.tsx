@@ -2,6 +2,7 @@ import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Crop,
   FolderOpen,
   ImagePlus,
   Loader2,
@@ -9,8 +10,12 @@ import {
   Trash2,
 } from 'lucide-react';
 import { uploadSiteImage } from '../../services/adminService';
+import AdminHexCropModal, { type HexCropItem } from './AdminHexCropModal';
 import { useAdminToast } from './Toast';
 import ImageLibraryModal from './ImageLibraryModal';
+
+const HEXAGON_CLIP_PATH =
+  'polygon(50% 2%, 93.3% 26%, 93.3% 74%, 50% 98%, 6.7% 74%, 6.7% 26%)';
 
 interface SingleProps {
   multiple?: false;
@@ -19,6 +24,7 @@ interface SingleProps {
   folder?: string;
   label?: string;
   ratioHint?: string;
+  hexagonMode?: boolean;
 }
 
 interface MultiProps {
@@ -29,6 +35,7 @@ interface MultiProps {
   folder?: string;
   label?: string;
   ratioHint?: string;
+  hexagonMode?: boolean;
 }
 
 type ImageUploaderProps = SingleProps | MultiProps;
@@ -39,8 +46,11 @@ export default function ImageUploader(props: ImageUploaderProps) {
   const [dragging, setDragging] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
+  const [hexQueue, setHexQueue] = useState<HexCropItem[]>([]);
+  const [preparingHexUrl, setPreparingHexUrl] = useState(false);
 
   const folder = props.folder || 'general';
+  const hexagonMode = Boolean(props.hexagonMode);
   const maxImages = props.multiple ? props.maxImages ?? 6 : 1;
   const currentList = props.multiple
     ? props.values.filter(Boolean)
@@ -48,9 +58,54 @@ export default function ImageUploader(props: ImageUploaderProps) {
     ? [props.value]
     : [];
 
+  // Ref keeps batch multi-crop completions synchronized without stale closure overwrites
+  const latestListRef = useRef<string[]>(currentList);
+  latestListRef.current = currentList;
+
+  const openHexCropFromUrl = async (url: string, replaceIndex?: number) => {
+    setPreparingHexUrl(true);
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('fetch_failed');
+      const blob = await res.blob();
+      const file = new File([blob], 'hex-edit.webp', {
+        type: blob.type || 'image/webp',
+      });
+      setHexQueue([{ file, replaceIndex }]);
+    } catch {
+      if (replaceIndex === undefined) {
+        if (props.multiple) {
+          const next = [...latestListRef.current, url];
+          latestListRef.current = next;
+          props.onChange(next);
+        } else {
+          props.onChange(url);
+        }
+      } else {
+        showToast('error', 'تعذر تحميل هذه الصورة للتعديل، يمكنك إعادة رفعها من جهازك');
+      }
+    } finally {
+      setPreparingHexUrl(false);
+    }
+  };
+
   const handleFiles = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     const files = Array.from(fileList);
+
+    if (hexagonMode) {
+      if (props.multiple) {
+        const remaining = Math.max(0, maxImages - currentList.length);
+        if (remaining === 0) {
+          showToast('error', `الحد الأقصى للصور هو ${maxImages}`);
+          return;
+        }
+        setHexQueue(files.slice(0, remaining).map((file) => ({ file })));
+      } else {
+        setHexQueue([{ file: files[0], replaceIndex: 0 }]);
+      }
+      return;
+    }
 
     if (props.multiple) {
       const remaining = Math.max(0, maxImages - currentList.length);
@@ -90,12 +145,36 @@ export default function ImageUploader(props: ImageUploaderProps) {
     }
   };
 
-  const handleLibrarySelect = (url: string) => {
+  const handleHexComplete = (url: string, replaceIndex?: number) => {
     if (props.multiple) {
-      if (currentList.length >= maxImages) {
-        showToast('error', `الحد الأقصى للصور هو ${maxImages}`);
-        return;
+      const list = [...latestListRef.current];
+      if (
+        typeof replaceIndex === 'number' &&
+        replaceIndex >= 0 &&
+        replaceIndex < list.length
+      ) {
+        list[replaceIndex] = url;
+      } else if (list.length < maxImages) {
+        list.push(url);
       }
+      latestListRef.current = list;
+      props.onChange(list);
+    } else {
+      props.onChange(url);
+    }
+    showToast('success', 'تم ضبط الصورة السداسية ورفعها بنجاح');
+  };
+
+  const handleLibrarySelect = (url: string) => {
+    if (props.multiple && currentList.length >= maxImages) {
+      showToast('error', `الحد الأقصى للصور هو ${maxImages}`);
+      return;
+    }
+    if (hexagonMode) {
+      void openHexCropFromUrl(url);
+      return;
+    }
+    if (props.multiple) {
       props.onChange([...currentList, url]);
     } else {
       props.onChange(url);
@@ -170,20 +249,24 @@ export default function ImageUploader(props: ImageUploaderProps) {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
-            disabled={progress !== null}
+            disabled={progress !== null || preparingHexUrl}
             onClick={() => inputRef.current?.click()}
             className="inline-flex items-center gap-2 rounded-xl bg-[#00AEEF] px-3.5 py-2 font-arabic text-xs text-white shadow-xs hover:brightness-105 cursor-pointer disabled:opacity-60"
           >
-            {progress !== null ? (
+            {progress !== null || preparingHexUrl ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <ImagePlus className="h-4 w-4" />
             )}
             <span>
-              {progress !== null
+              {preparingHexUrl
+                ? 'جاري فتح المحرر...'
+                : progress !== null
                 ? 'جاري التحويل والرفع...'
                 : props.multiple
-                ? `رفع صور (${currentList.length}/${maxImages})`
+                ? hexagonMode
+                  ? `رفع وضبط صور سداسية (${currentList.length}/${maxImages})`
+                  : `رفع صور (${currentList.length}/${maxImages})`
                 : currentList.length > 0
                 ? 'استبدال الصورة'
                 : 'اختر صورة أو اسحبها هنا'}
@@ -192,8 +275,9 @@ export default function ImageUploader(props: ImageUploaderProps) {
 
           <button
             type="button"
+            disabled={preparingHexUrl}
             onClick={() => setLibraryOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-arabic text-xs text-[#1B5870] hover:bg-slate-100 cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 font-arabic text-xs text-[#1B5870] hover:bg-slate-100 cursor-pointer disabled:opacity-60"
           >
             <FolderOpen className="h-3.5 w-3.5 text-[#00AEEF]" />
             <span>اختيار من المكتبة</span>
@@ -222,11 +306,16 @@ export default function ImageUploader(props: ImageUploaderProps) {
           {currentList.map((url, idx) => (
             <div
               key={`${url}-${idx}`}
-              className={`relative group rounded-xl border border-slate-200 bg-white overflow-hidden ${
-                props.multiple ? 'aspect-square' : 'h-20 w-20 shrink-0'
-              }`}
+              className={`relative group rounded-xl border border-slate-200 overflow-hidden ${
+                hexagonMode ? 'bg-[#EBF7FD] p-1' : 'bg-white'
+              } ${props.multiple ? 'aspect-square' : 'h-20 w-20 shrink-0'}`}
             >
-              <img src={url} alt="" className="h-full w-full object-cover" />
+              <div
+                style={hexagonMode ? { clipPath: HEXAGON_CLIP_PATH } : undefined}
+                className="h-full w-full overflow-hidden bg-white"
+              >
+                <img src={url} alt="" className="h-full w-full object-cover" />
+              </div>
               <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-0.5 bg-black/65 p-1">
                 {props.multiple ? (
                   <div className="flex items-center gap-0.5">
@@ -259,14 +348,28 @@ export default function ImageUploader(props: ImageUploaderProps) {
                     <RefreshCw className="h-3 w-3" />
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => removeAt(idx)}
-                  className="p-0.5 text-red-300 hover:text-red-400 cursor-pointer"
-                  title="حذف"
-                >
-                  <Trash2 className="h-3 w-3" />
-                </button>
+
+                <div className="flex items-center gap-0.5">
+                  {hexagonMode && (
+                    <button
+                      type="button"
+                      disabled={preparingHexUrl}
+                      onClick={() => openHexCropFromUrl(url, idx)}
+                      className="p-0.5 text-[#8ED8F8] hover:text-white cursor-pointer"
+                      title="تعديل الحجم والموضع داخل السداسي"
+                    >
+                      <Crop className="h-3 w-3" />
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => removeAt(idx)}
+                    className="p-0.5 text-red-300 hover:text-red-400 cursor-pointer"
+                    title="حذف"
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </button>
+                </div>
               </div>
             </div>
           ))}
@@ -278,6 +381,15 @@ export default function ImageUploader(props: ImageUploaderProps) {
         onClose={() => setLibraryOpen(false)}
         onSelect={handleLibrarySelect}
       />
+
+      {hexQueue.length > 0 && (
+        <AdminHexCropModal
+          items={hexQueue}
+          folder={folder}
+          onCompleteItem={handleHexComplete}
+          onCloseAll={() => setHexQueue([])}
+        />
+      )}
     </div>
   );
 }

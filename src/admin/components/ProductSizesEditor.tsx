@@ -353,8 +353,9 @@ export default function ProductSizesEditor({
                     multiple
                     maxImages={6}
                     folder="products"
+                    hexagonMode={section === 'puzzle'}
                     label="صور المنتج في هذا المتغير / المقاس (حتى 6 صور)"
-                    ratioHint="مربعة 1:1"
+                    ratioHint={section === 'puzzle' ? 'تعديل الحجم والتحريك داخل السداسي' : 'مربعة 1:1'}
                     values={sz.images || []}
                     onChange={(images) => updateRow({ images })}
                   />

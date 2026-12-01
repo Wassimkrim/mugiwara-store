@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion } from 'motion/react';
+import { m } from 'motion/react';
 import { MOTION_SPRINGS, useAppReducedMotion } from '../../lib/motion';
 
 interface PressableProps {
@@ -18,13 +18,13 @@ export default function Pressable({
   const reduced = useAppReducedMotion();
 
   return (
-    <motion.div
+    <m.div
       whileHover={reduced || !hoverLift ? undefined : { y: -hoverLift }}
       whileTap={reduced ? undefined : { scale: tapScale }}
       transition={MOTION_SPRINGS.tap}
       className={className}
     >
       {children}
-    </motion.div>
+    </m.div>
   );
 }
