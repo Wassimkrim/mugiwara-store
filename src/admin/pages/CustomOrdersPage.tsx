@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Image as ImageIcon, Search, Sparkles } from 'lucide-react';
+import { AlertTriangle, Image as ImageIcon, Search, Sparkles, Trash2 } from 'lucide-react';
 import OrderDetailDrawer from '../components/OrderDetailDrawer';
+import { useAdminToast } from '../components/Toast';
 import {
+  deleteOrderAdmin,
+  deleteOrdersAdmin,
   getSignedCustomDesignUrlMap,
   normalizeCustomDesignPath,
+  updateOrderAdmin,
 } from '../../services/adminService';
 import {
   getOrderAllImageEntries,
@@ -14,10 +18,20 @@ import {
 import {
   ORDER_STATUS_AR,
   type Order,
+  type OrderStatus,
   type Product,
   type ProductType,
   type StoreSettings,
 } from '../../types/store';
+
+const STATUSES: OrderStatus[] = [
+  'new',
+  'confirmed',
+  'shipped',
+  'delivered',
+  'returned',
+  'cancelled',
+];
 
 interface CustomOrdersPageProps {
   orders: Order[];
@@ -38,8 +52,19 @@ export default function CustomOrdersPage({
   onSelectOrder,
   onRefresh,
 }: CustomOrdersPageProps) {
+  const { showToast } = useAdminToast();
   const [search, setSearch] = useState('');
   const [thumbMap, setThumbMap] = useState<Record<string, string>>({});
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [confirmRowDeleteId, setConfirmRowDeleteId] = useState<string | null>(null);
+  const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+
+  useEffect(() => {
+    const idSet = new Set(orders.map((o) => o.id));
+    setSelectedIds((prev) => prev.filter((id) => idSet.has(id)));
+  }, [orders]);
 
   const customOrders = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -83,6 +108,83 @@ export default function CustomOrdersPage({
     };
   }, [firstImageEntriesKey]);
 
+  const allSelected =
+    customOrders.length > 0 && customOrders.every((o) => selectedIds.includes(o.id));
+
+  const toggleSelectAll = () => {
+    setConfirmBulkDelete(false);
+    if (allSelected) {
+      const setIds = new Set(customOrders.map((o) => o.id));
+      setSelectedIds((prev) => prev.filter((id) => !setIds.has(id)));
+    } else {
+      setSelectedIds(Array.from(new Set([...selectedIds, ...customOrders.map((o) => o.id)])));
+    }
+  };
+
+  const toggleSelectOne = (id: string) => {
+    setConfirmBulkDelete(false);
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const handleRowStatusChange = async (order: Order, nextStatus: OrderStatus) => {
+    setBusyOrderId(order.id);
+    try {
+      if (nextStatus === 'confirmed') {
+        await deleteOrderAdmin(order.id);
+        if (selectedOrder?.id === order.id) onSelectOrder(null);
+        await onRefresh();
+        showToast('success', 'تم تأكيد الطلب وحذفه تلقائياً');
+        return;
+      }
+      await updateOrderAdmin(order.id, { status: nextStatus });
+      if (selectedOrder?.id === order.id) {
+        onSelectOrder({ ...order, status: nextStatus });
+      }
+      await onRefresh();
+      showToast('success', 'تم تحديث حالة الطلب');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'تعذر تحديث الطلب');
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleRowDelete = async (orderId: string) => {
+    setBusyOrderId(orderId);
+    try {
+      await deleteOrderAdmin(orderId);
+      if (selectedOrder?.id === orderId) onSelectOrder(null);
+      setConfirmRowDeleteId(null);
+      await onRefresh();
+      showToast('success', 'تم حذف الطلب بنجاح');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'تعذر حذف الطلب');
+    } finally {
+      setBusyOrderId(null);
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      await deleteOrdersAdmin(selectedIds);
+      if (selectedOrder && selectedIds.includes(selectedOrder.id)) {
+        onSelectOrder(null);
+      }
+      setSelectedIds([]);
+      setConfirmBulkDelete(false);
+      await onRefresh();
+      showToast('success', 'تم حذف الطلبات المحددة بنجاح');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'تعذر حذف الطلبات');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   return (
     <div dir="rtl" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -92,6 +194,37 @@ export default function CustomOrdersPage({
             الطلبات المخصصة ({customOrders.length})
           </h2>
         </div>
+
+        {selectedIds.length > 0 &&
+          (confirmBulkDelete ? (
+            <div className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5">
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => void handleBulkDelete()}
+                className="rounded-lg bg-[#E03A3E] px-2.5 py-1 font-arabic text-xs text-white cursor-pointer disabled:opacity-60"
+              >
+                {bulkDeleting ? 'جاري الحذف...' : `تأكيد حذف (${selectedIds.length})`}
+              </button>
+              <button
+                type="button"
+                disabled={bulkDeleting}
+                onClick={() => setConfirmBulkDelete(false)}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-arabic text-xs text-slate-700 cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmBulkDelete(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#E03A3E] px-3.5 py-2 font-arabic text-xs text-white cursor-pointer"
+            >
+              <Trash2 className="h-4 w-4" />
+              <span>حذف المحدد ({selectedIds.length})</span>
+            </button>
+          ))}
       </div>
 
       <div className="rounded-2xl bg-white border border-slate-200 p-3">
@@ -116,6 +249,15 @@ export default function CustomOrdersPage({
           <table className="w-full text-right text-sm">
             <thead className="bg-slate-50 text-slate-600 font-arabic text-xs">
               <tr>
+                <th className="p-3 w-10">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    onChange={toggleSelectAll}
+                    aria-label="تحديد الكل"
+                    className="h-4 w-4 accent-[#00AEEF] rounded cursor-pointer"
+                  />
+                </th>
                 <th className="p-3">المعاينة</th>
                 <th className="p-3">رقم الطلب</th>
                 <th className="p-3">العميل</th>
@@ -123,6 +265,7 @@ export default function CustomOrdersPage({
                 <th className="p-3">الولاية</th>
                 <th className="p-3">الصور</th>
                 <th className="p-3">الحالة</th>
+                <th className="p-3">حذف</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -134,13 +277,24 @@ export default function CustomOrdersPage({
                   ? thumbMap[firstRaw] || (firstNorm ? thumbMap[firstNorm] : '') || ''
                   : '';
                 const imgCount = getOrderCustomImageCount(o);
+                const isChecked = selectedIds.includes(o.id);
+                const isBusy = busyOrderId === o.id;
 
                 return (
                   <tr
                     key={o.id}
                     onClick={() => onSelectOrder(o)}
-                    className="hover:bg-[#F7FBFE] cursor-pointer"
+                    className={`hover:bg-[#F7FBFE] cursor-pointer ${isChecked ? 'bg-[#F0F9FE]' : ''}`}
                   >
+                    <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleSelectOne(o.id)}
+                        aria-label={`تحديد الطلب ${o.order_number}`}
+                        className="h-4 w-4 accent-[#00AEEF] rounded cursor-pointer"
+                      />
+                    </td>
                     <td className="p-3">
                       <div className="h-12 w-12 rounded-xl overflow-hidden border border-slate-200 bg-slate-100 flex items-center justify-center shrink-0">
                         {thumbUrl ? (
@@ -180,10 +334,51 @@ export default function CustomOrdersPage({
                         <span>{imgCount} صور</span>
                       </span>
                     </td>
-                    <td className="p-3">
-                      <span className="rounded-full bg-[#EBF7FD] px-2.5 py-0.5 font-arabic text-[11px] text-[#1B5870]">
-                        {ORDER_STATUS_AR[o.status]}
-                      </span>
+                    <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                      <select
+                        value={o.status}
+                        disabled={isBusy}
+                        onChange={(e) => void handleRowStatusChange(o, e.target.value as OrderStatus)}
+                        className="rounded-full border border-[#8ED8F8] bg-[#EBF7FD] px-2.5 py-1 font-arabic text-[11px] text-[#1B5870] cursor-pointer disabled:opacity-50"
+                      >
+                        {STATUSES.map((s) => (
+                          <option key={s} value={s}>
+                            {s === 'confirmed' ? `${ORDER_STATUS_AR[s]} (حذف)` : ORDER_STATUS_AR[s]}
+                          </option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                      {confirmRowDeleteId === o.id ? (
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => void handleRowDelete(o.id)}
+                            className="rounded-lg bg-[#E03A3E] px-2 py-1 font-arabic text-[11px] text-white cursor-pointer disabled:opacity-50"
+                          >
+                            تأكيد
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmRowDeleteId(null)}
+                            className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-arabic text-[11px] text-slate-600 cursor-pointer"
+                          >
+                            إلغاء
+                          </button>
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={isBusy}
+                          onClick={() => setConfirmRowDeleteId(o.id)}
+                          aria-label={`حذف الطلب ${o.order_number}`}
+                          className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#E03A3E] hover:bg-red-100 cursor-pointer disabled:opacity-50"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
                     </td>
                   </tr>
                 );

@@ -727,7 +727,34 @@ export async function updateOrderAdmin(
 ) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('orders').update(patch).eq('id', id);
-  if (error) throw new Error(error.message);
+  if (error) throw new Error(mapAdminDbError(error.message));
+}
+
+export async function deleteOrderAdmin(id: string) {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  const { data, error } = await supabase
+    .from('orders')
+    .delete()
+    .eq('id', id)
+    .select('id');
+  if (error) throw new Error(mapAdminDbError(error.message));
+  if (!data || data.length === 0) {
+    throw new Error('تعذر حذف الطلب (تحقق من صلاحية الحذف DELETE لجدول orders في Supabase)');
+  }
+}
+
+export async function deleteOrdersAdmin(ids: string[]) {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  if (ids.length === 0) return;
+  const { data, error } = await supabase
+    .from('orders')
+    .delete()
+    .in('id', ids)
+    .select('id');
+  if (error) throw new Error(mapAdminDbError(error.message));
+  if (!data || data.length === 0) {
+    throw new Error('تعذر حذف الطلبات المحددة (تحقق من صلاحية الحذف DELETE لجدول orders في Supabase)');
+  }
 }
 
 export async function saveSettingsMap(settings: StoreSettings) {

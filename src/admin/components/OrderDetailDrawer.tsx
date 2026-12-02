@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { MessageCircle, Phone, Printer, X } from 'lucide-react';
+import { MessageCircle, Phone, Printer, Trash2, X } from 'lucide-react';
 import { DEFAULT_PUZZLE_CONFIG } from '../../data/demoData';
 import {
+  deleteOrderAdmin,
   getSignedCustomDesignUrlMap,
   updateOrderAdmin,
 } from '../../services/adminService';
@@ -56,6 +57,8 @@ export default function OrderDetailDrawer({
   const [errorMap, setErrorMap] = useState<Record<string, string>>({});
   const [batchError, setBatchError] = useState<string | null>(null);
   const [loadingUrls, setLoadingUrls] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
   const currency = settings.currency_label || 'DA';
   const puzzleConfig = settings.puzzle_config || DEFAULT_PUZZLE_CONFIG;
@@ -94,6 +97,7 @@ export default function OrderDetailDrawer({
     if (!selectedOrder) return;
     setTracking(selectedOrder.tracking_number || '');
     setNotes(selectedOrder.notes || '');
+    setConfirmDelete(false);
     void loadSignedUrlsForOrder(selectedOrder, true);
   }, [selectedOrder, loadSignedUrlsForOrder]);
 
@@ -114,6 +118,14 @@ export default function OrderDetailDrawer({
 
   const saveDetail = async (nextStatus?: OrderStatus) => {
     try {
+      if (nextStatus === 'confirmed') {
+        setDeleting(true);
+        await deleteOrderAdmin(selectedOrder.id);
+        onUpdateSelected(null);
+        await onRefresh();
+        showToast('success', 'تم تأكيد الطلب وحذفه تلقائياً');
+        return;
+      }
       await updateOrderAdmin(selectedOrder.id, {
         status: nextStatus || selectedOrder.status,
         tracking_number: tracking,
@@ -127,8 +139,25 @@ export default function OrderDetailDrawer({
         notes,
       });
       showToast('success', 'تم تحديث بيانات الطلب');
-    } catch {
-      showToast('error', 'تعذر تحديث الطلب');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'تعذر تحديث الطلب');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteOrder = async () => {
+    setDeleting(true);
+    try {
+      await deleteOrderAdmin(selectedOrder.id);
+      onUpdateSelected(null);
+      await onRefresh();
+      showToast('success', 'تم حذف الطلب بنجاح');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'تعذر حذف الطلب');
+    } finally {
+      setDeleting(false);
+      setConfirmDelete(false);
     }
   };
 
@@ -335,19 +364,25 @@ export default function OrderDetailDrawer({
           </div>
         </div>
 
-        {/* Status, Tracking & Notes */}
+        {/* Status, Tracking, Notes & Delete */}
         <div className="space-y-2.5 no-print">
-          <select
-            value={selectedOrder.status}
-            onChange={(e) => void saveDetail(e.target.value as OrderStatus)}
-            className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
-          >
-            {STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {ORDER_STATUS_AR[s]}
-              </option>
-            ))}
-          </select>
+          <div className="space-y-1">
+            <select
+              value={selectedOrder.status}
+              disabled={deleting}
+              onChange={(e) => void saveDetail(e.target.value as OrderStatus)}
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm disabled:opacity-60"
+            >
+              {STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {s === 'confirmed' ? `${ORDER_STATUS_AR[s]} (حذف تلقائي)` : ORDER_STATUS_AR[s]}
+                </option>
+              ))}
+            </select>
+            <p className="font-arabic text-[11px] text-slate-400">
+              عند اختيار «مؤكد» يتم تأكيد الطلب وحذفه تلقائياً.
+            </p>
+          </div>
           <input
             type="text"
             dir="ltr"
@@ -365,11 +400,43 @@ export default function OrderDetailDrawer({
           />
           <button
             type="button"
+            disabled={deleting}
             onClick={() => void saveDetail()}
-            className="w-full rounded-xl bg-[#00AEEF] py-2 font-arabic text-xs text-white cursor-pointer"
+            className="w-full rounded-xl bg-[#00AEEF] py-2 font-arabic text-xs text-white cursor-pointer disabled:opacity-60"
           >
             حفظ التتبع والملاحظات
           </button>
+
+          {confirmDelete ? (
+            <div className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => void handleDeleteOrder()}
+                className="flex-1 rounded-lg bg-[#E03A3E] py-1.5 font-arabic text-xs text-white cursor-pointer disabled:opacity-60"
+              >
+                {deleting ? 'جاري الحذف...' : 'تأكيد حذف الطلب'}
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmDelete(false)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-arabic text-xs text-slate-700 cursor-pointer"
+              >
+                إلغاء
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmDelete(true)}
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-red-200 bg-red-50 py-2 font-arabic text-xs text-[#E03A3E] hover:bg-red-100 cursor-pointer disabled:opacity-60"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>حذف الطلب</span>
+            </button>
+          )}
         </div>
       </div>
     </div>
