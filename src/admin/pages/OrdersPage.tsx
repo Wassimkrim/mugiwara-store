@@ -63,6 +63,7 @@ export default function OrdersPage({
   const [dateTo, setDateTo] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [confirmBulkDelete, setConfirmBulkDelete] = useState(false);
+  const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [confirmRowDeleteId, setConfirmRowDeleteId] = useState<string | null>(null);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -193,6 +194,26 @@ export default function OrdersPage({
     }
   };
 
+  const handleDeleteAllFiltered = async () => {
+    if (filtered.length === 0) return;
+    setBulkDeleting(true);
+    try {
+      const ids = filtered.map((o) => o.id);
+      await deleteOrdersAdmin(ids);
+      if (selectedOrder && ids.includes(selectedOrder.id)) {
+        onSelectOrder(null);
+      }
+      setSelectedIds([]);
+      setConfirmDeleteAll(false);
+      await onRefresh();
+      showToast('success', 'تم حذف جميع الطلبات المعروضة بنجاح');
+    } catch (err) {
+      showToast('error', err instanceof Error ? err.message : 'تعذر حذف الطلبات');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
   return (
     <div dir="rtl" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -223,11 +244,48 @@ export default function OrdersPage({
             ) : (
               <button
                 type="button"
-                onClick={() => setConfirmBulkDelete(true)}
+                onClick={() => {
+                  setConfirmDeleteAll(false);
+                  setConfirmBulkDelete(true);
+                }}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[#E03A3E] px-3.5 py-2 font-arabic text-xs text-white cursor-pointer"
               >
                 <Trash2 className="h-4 w-4" />
                 <span>حذف المحدد ({selectedIds.length})</span>
+              </button>
+            ))}
+
+          {filtered.length > 0 &&
+            (confirmDeleteAll ? (
+              <div className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-2.5 py-1.5">
+                <button
+                  type="button"
+                  disabled={bulkDeleting}
+                  onClick={() => void handleDeleteAllFiltered()}
+                  className="rounded-lg bg-[#E03A3E] px-2.5 py-1 font-arabic text-xs text-white cursor-pointer disabled:opacity-60"
+                >
+                  {bulkDeleting ? 'جاري الحذف...' : `تأكيد حذف الكل (${filtered.length})`}
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkDeleting}
+                  onClick={() => setConfirmDeleteAll(false)}
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-arabic text-xs text-slate-700 cursor-pointer"
+                >
+                  إلغاء
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmBulkDelete(false);
+                  setConfirmDeleteAll(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 font-arabic text-xs text-[#E03A3E] hover:bg-red-100 cursor-pointer"
+              >
+                <Trash2 className="h-4 w-4" />
+                <span>حذف الكل</span>
               </button>
             ))}
 
@@ -330,93 +388,72 @@ export default function OrdersPage({
       </div>
 
       {/* Orders list */}
-      <div className="rounded-2xl bg-white border border-slate-200 overflow-x-auto">
-        {filtered.length === 0 ? (
-          <p className="py-12 text-center font-arabic text-sm text-slate-400">
-            لا توجد طلبات حالياً
-          </p>
-        ) : (
-        <table className="w-full text-right text-sm">
-          <thead className="bg-slate-50 text-slate-600 font-arabic text-xs">
-            <tr>
-              <th className="p-3 w-10">
-                <input
-                  type="checkbox"
-                  checked={allFilteredSelected}
-                  onChange={toggleSelectAllFiltered}
-                  aria-label="تحديد الكل"
-                  className="h-4 w-4 accent-[#00AEEF] rounded cursor-pointer"
-                />
-              </th>
-              <th className="p-3">الطلب</th>
-              <th className="p-3">العميل</th>
-              <th className="p-3">الولاية</th>
-              <th className="p-3">الكوبون</th>
-              <th className="p-3">المجموع</th>
-              <th className="p-3">الحالة</th>
-              <th className="p-3">حذف</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-slate-100">
+      {filtered.length === 0 ? (
+        <div className="rounded-2xl bg-white border border-slate-200 py-12 text-center font-arabic text-sm text-slate-400">
+          لا توجد طلبات حالياً
+        </div>
+      ) : (
+        <>
+          {/* Mobile Cards View (actions always visible without horizontal scroll) */}
+          <div className="md:hidden space-y-2.5">
             {filtered.map((o) => {
               const imgCount = getOrderCustomImageCount(o);
               const isChecked = selectedIds.includes(o.id);
               const isBusy = busyOrderId === o.id;
               return (
-                <tr
+                <div
                   key={o.id}
                   onClick={() => onSelectOrder(o)}
-                  className={`hover:bg-[#F7FBFE] cursor-pointer ${isChecked ? 'bg-[#F0F9FE]' : ''}`}
+                  className={`rounded-2xl border bg-white p-3.5 shadow-xs space-y-2.5 cursor-pointer ${
+                    isChecked ? 'border-[#00AEEF] bg-[#F0F9FE]' : 'border-slate-200'
+                  }`}
                 >
-                  <td className="p-3" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={() => toggleSelectOne(o.id)}
-                      aria-label={`تحديد الطلب ${o.order_number}`}
-                      className="h-4 w-4 accent-[#00AEEF] rounded cursor-pointer"
-                    />
-                  </td>
-                  <td className="p-3">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span dir="ltr" className="font-latin text-xs text-[#00AEEF]">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={() => toggleSelectOne(o.id)}
+                        aria-label={`تحديد الطلب ${o.order_number}`}
+                        className="h-4 w-4 accent-[#00AEEF] rounded cursor-pointer shrink-0"
+                      />
+                      <span dir="ltr" className="font-latin text-xs text-[#00AEEF] truncate">
                         {o.order_number}
                       </span>
                       {o.is_custom && (
-                        <span className="rounded-md bg-purple-100 px-1.5 py-0.5 font-arabic text-[10px] font-bold text-purple-800">
+                        <span className="rounded-md bg-purple-100 px-1.5 py-0.5 font-arabic text-[10px] font-bold text-purple-800 shrink-0">
                           طلب مخصص
                         </span>
                       )}
                       {imgCount > 0 && (
-                        <span className="inline-flex items-center gap-0.5 rounded-md bg-[#EBF7FD] px-1.5 py-0.5 font-arabic text-[10px] font-semibold text-[#1B5870]">
+                        <span className="inline-flex items-center gap-0.5 rounded-md bg-[#EBF7FD] px-1.5 py-0.5 font-arabic text-[10px] font-semibold text-[#1B5870] shrink-0">
                           <ImageIcon className="h-2.5 w-2.5 text-[#00AEEF]" />
-                          <span>{imgCount} صور</span>
+                          <span>{imgCount}</span>
                         </span>
                       )}
                     </div>
-                  </td>
-                  <td className="p-3">
-                    <p className="font-arabic text-xs text-slate-800 font-bold">
-                      {o.customer_name}
-                    </p>
-                    <p dir="ltr" className="font-latin text-[11px] text-slate-500 text-right">
-                      {o.phone}
-                    </p>
-                  </td>
-                  <td className="p-3 font-arabic text-xs text-slate-600">
-                    {hasNoDeliveryDetails(o) ? (
-                      <span className="text-slate-400">بدون بيانات توصيل</span>
-                    ) : (
-                      o.wilaya_name
-                    )}
-                  </td>
-                  <td dir="ltr" className="p-3 font-latin text-xs text-[#2DBE3C] text-right">
-                    {o.coupon_code || '—'}
-                  </td>
-                  <td dir="ltr" className="p-3 font-latin text-xs text-slate-900 text-right tabular-nums">
-                    {o.total} {currency}
-                  </td>
-                  <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                    <span dir="ltr" className="font-latin text-xs font-bold text-slate-900 tabular-nums shrink-0">
+                      {o.total} {currency}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between gap-2 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-arabic font-bold text-slate-800 truncate">{o.customer_name}</p>
+                      <p dir="ltr" className="font-latin text-[11px] text-slate-500 text-right">
+                        {o.phone}
+                      </p>
+                    </div>
+                    <span className="font-arabic text-[11px] text-slate-500 shrink-0">
+                      {hasNoDeliveryDetails(o) ? 'بدون بيانات توصيل' : o.wilaya_name}
+                    </span>
+                  </div>
+
+                  <div
+                    className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <select
                       value={o.status}
                       disabled={isBusy}
@@ -429,23 +466,22 @@ export default function OrdersPage({
                         </option>
                       ))}
                     </select>
-                  </td>
-                  <td className="p-3" onClick={(e) => e.stopPropagation()}>
+
                     {confirmRowDeleteId === o.id ? (
                       <div className="inline-flex items-center gap-1">
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => void handleRowDelete(o.id)}
-                          className="rounded-lg bg-[#E03A3E] px-2 py-1 font-arabic text-[11px] text-white cursor-pointer disabled:opacity-50"
+                          className="rounded-lg bg-[#E03A3E] px-2.5 py-1 font-arabic text-[11px] text-white cursor-pointer disabled:opacity-50"
                         >
-                          تأكيد
+                          تأكيد الحذف
                         </button>
                         <button
                           type="button"
                           disabled={isBusy}
                           onClick={() => setConfirmRowDeleteId(null)}
-                          className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-arabic text-[11px] text-slate-600 cursor-pointer"
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 font-arabic text-[11px] text-slate-600 cursor-pointer"
                         >
                           إلغاء
                         </button>
@@ -455,20 +491,154 @@ export default function OrdersPage({
                         type="button"
                         disabled={isBusy}
                         onClick={() => setConfirmRowDeleteId(o.id)}
-                        aria-label={`حذف الطلب ${o.order_number}`}
-                        className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#E03A3E] hover:bg-red-100 cursor-pointer disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 font-arabic text-[11px] text-[#E03A3E] hover:bg-red-100 cursor-pointer disabled:opacity-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
+                        <span>حذف</span>
                       </button>
                     )}
-                  </td>
-                </tr>
+                  </div>
+                </div>
               );
             })}
-          </tbody>
-        </table>
-        )}
-      </div>
+          </div>
+
+          {/* Desktop Table View */}
+          <div className="hidden md:block rounded-2xl bg-white border border-slate-200 overflow-x-auto">
+            <table className="w-full text-right text-sm">
+              <thead className="bg-slate-50 text-slate-600 font-arabic text-xs">
+                <tr>
+                  <th className="p-3 w-10">
+                    <input
+                      type="checkbox"
+                      checked={allFilteredSelected}
+                      onChange={toggleSelectAllFiltered}
+                      aria-label="تحديد الكل"
+                      className="h-4 w-4 accent-[#00AEEF] rounded cursor-pointer"
+                    />
+                  </th>
+                  <th className="p-3">الطلب</th>
+                  <th className="p-3">العميل</th>
+                  <th className="p-3">الولاية</th>
+                  <th className="p-3">الكوبون</th>
+                  <th className="p-3">المجموع</th>
+                  <th className="p-3">الحالة</th>
+                  <th className="p-3">حذف</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {filtered.map((o) => {
+                  const imgCount = getOrderCustomImageCount(o);
+                  const isChecked = selectedIds.includes(o.id);
+                  const isBusy = busyOrderId === o.id;
+                  return (
+                    <tr
+                      key={o.id}
+                      onClick={() => onSelectOrder(o)}
+                      className={`hover:bg-[#F7FBFE] cursor-pointer ${isChecked ? 'bg-[#F0F9FE]' : ''}`}
+                    >
+                      <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={() => toggleSelectOne(o.id)}
+                          aria-label={`تحديد الطلب ${o.order_number}`}
+                          className="h-4 w-4 accent-[#00AEEF] rounded cursor-pointer"
+                        />
+                      </td>
+                      <td className="p-3">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span dir="ltr" className="font-latin text-xs text-[#00AEEF]">
+                            {o.order_number}
+                          </span>
+                          {o.is_custom && (
+                            <span className="rounded-md bg-purple-100 px-1.5 py-0.5 font-arabic text-[10px] font-bold text-purple-800">
+                              طلب مخصص
+                            </span>
+                          )}
+                          {imgCount > 0 && (
+                            <span className="inline-flex items-center gap-0.5 rounded-md bg-[#EBF7FD] px-1.5 py-0.5 font-arabic text-[10px] font-semibold text-[#1B5870]">
+                              <ImageIcon className="h-2.5 w-2.5 text-[#00AEEF]" />
+                              <span>{imgCount} صور</span>
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                      <td className="p-3">
+                        <p className="font-arabic text-xs text-slate-800 font-bold">
+                          {o.customer_name}
+                        </p>
+                        <p dir="ltr" className="font-latin text-[11px] text-slate-500 text-right">
+                          {o.phone}
+                        </p>
+                      </td>
+                      <td className="p-3 font-arabic text-xs text-slate-600">
+                        {hasNoDeliveryDetails(o) ? (
+                          <span className="text-slate-400">بدون بيانات توصيل</span>
+                        ) : (
+                          o.wilaya_name
+                        )}
+                      </td>
+                      <td dir="ltr" className="p-3 font-latin text-xs text-[#2DBE3C] text-right">
+                        {o.coupon_code || '—'}
+                      </td>
+                      <td dir="ltr" className="p-3 font-latin text-xs text-slate-900 text-right tabular-nums">
+                        {o.total} {currency}
+                      </td>
+                      <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                        <select
+                          value={o.status}
+                          disabled={isBusy}
+                          onChange={(e) => void handleRowStatusChange(o, e.target.value as OrderStatus)}
+                          className="rounded-full border border-[#8ED8F8] bg-[#EBF7FD] px-2.5 py-1 font-arabic text-[11px] text-[#1B5870] cursor-pointer disabled:opacity-50"
+                        >
+                          {STATUSES.map((s) => (
+                            <option key={s} value={s}>
+                              {s === 'confirmed' ? `${ORDER_STATUS_AR[s]} (حذف)` : ORDER_STATUS_AR[s]}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-3" onClick={(e) => e.stopPropagation()}>
+                        {confirmRowDeleteId === o.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => void handleRowDelete(o.id)}
+                              className="rounded-lg bg-[#E03A3E] px-2 py-1 font-arabic text-[11px] text-white cursor-pointer disabled:opacity-50"
+                            >
+                              تأكيد
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmRowDeleteId(null)}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-arabic text-[11px] text-slate-600 cursor-pointer"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmRowDeleteId(o.id)}
+                            aria-label={`حذف الطلب ${o.order_number}`}
+                            className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#E03A3E] hover:bg-red-100 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
 
       {/* Shared Detail Drawer */}
       <OrderDetailDrawer

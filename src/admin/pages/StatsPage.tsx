@@ -9,16 +9,29 @@ import {
   MapPin,
   Sparkles,
   ImageOff,
+  Trash2,
 } from 'lucide-react';
 import { productHasImage } from '../../lib/media';
+import { deleteOrderAdmin, updateOrderAdmin } from '../../services/adminService';
 import { fetchAdminProductStats, type ProductStatRow } from '../../services/products';
+import { useAdminToast } from '../components/Toast';
 import {
   ORDER_STATUS_AR,
   type Coupon,
   type Order,
+  type OrderStatus,
   type Product,
   type StoreSettings,
 } from '../../types/store';
+
+const STATUSES: OrderStatus[] = [
+  'new',
+  'confirmed',
+  'shipped',
+  'delivered',
+  'returned',
+  'cancelled',
+];
 
 interface StatsPageProps {
   orders: Order[];
@@ -27,6 +40,7 @@ interface StatsPageProps {
   settings: StoreSettings;
   onSelectOrder: (order: Order) => void;
   onOpenNoImageProducts?: () => void;
+  onRefresh?: () => Promise<void>;
 }
 
 export default function StatsPage({
@@ -36,8 +50,12 @@ export default function StatsPage({
   settings,
   onSelectOrder,
   onOpenNoImageProducts,
+  onRefresh,
 }: StatsPageProps) {
+  const { showToast } = useAdminToast();
   const [productStats, setProductStats] = useState<ProductStatRow[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
   const currency = settings.currency_label || 'DA';
 
   useEffect(() => {
@@ -317,42 +335,121 @@ export default function StatsPage({
       {/* Latest 10 Orders */}
       <div className="rounded-2xl bg-white p-5 border border-slate-200 shadow-xs">
         <h3 className="font-arabic text-sm font-bold text-[#1B5870] mb-3">آخر 10 طلبات</h3>
-        <div className="overflow-x-auto">
-          <table className="w-full text-right text-sm">
-            <thead className="bg-slate-50 text-slate-600 font-arabic text-xs">
-              <tr>
-                <th className="p-2.5">الرقم</th>
-                <th className="p-2.5">العميل</th>
-                <th className="p-2.5">الولاية</th>
-                <th className="p-2.5">المجموع</th>
-                <th className="p-2.5">الحالة</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {orders.slice(0, 10).map((o) => (
-                <tr
-                  key={o.id}
-                  onClick={() => onSelectOrder(o)}
-                  className="hover:bg-[#F7FBFE] cursor-pointer"
-                >
-                  <td dir="ltr" className="p-2.5 font-latin text-xs text-[#00AEEF] text-right">
-                    {o.order_number}
-                  </td>
-                  <td className="p-2.5 font-arabic text-xs text-slate-800">{o.customer_name}</td>
-                  <td className="p-2.5 font-arabic text-xs text-slate-600">{o.wilaya_name}</td>
-                  <td dir="ltr" className="p-2.5 font-latin text-xs text-slate-900 text-right tabular-nums">
-                    {o.total} {currency}
-                  </td>
-                  <td className="p-2.5">
-                    <span className="rounded-full bg-[#EBF7FD] px-2.5 py-0.5 font-arabic text-[11px] text-[#1B5870]">
-                      {ORDER_STATUS_AR[o.status]}
-                    </span>
-                  </td>
+        {orders.length === 0 ? (
+          <p className="font-arabic text-xs text-slate-400 py-4 text-center">لا توجد طلبات حالياً</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-right text-sm">
+              <thead className="bg-slate-50 text-slate-600 font-arabic text-xs">
+                <tr>
+                  <th className="p-2.5">الرقم</th>
+                  <th className="p-2.5">العميل</th>
+                  <th className="p-2.5">الولاية</th>
+                  <th className="p-2.5">المجموع</th>
+                  <th className="p-2.5">الحالة</th>
+                  <th className="p-2.5">حذف</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {orders.slice(0, 10).map((o) => {
+                  const isBusy = busyId === o.id;
+                  return (
+                    <tr
+                      key={o.id}
+                      onClick={() => onSelectOrder(o)}
+                      className="hover:bg-[#F7FBFE] cursor-pointer"
+                    >
+                      <td dir="ltr" className="p-2.5 font-latin text-xs text-[#00AEEF] text-right">
+                        {o.order_number}
+                      </td>
+                      <td className="p-2.5 font-arabic text-xs text-slate-800">{o.customer_name}</td>
+                      <td className="p-2.5 font-arabic text-xs text-slate-600">{o.wilaya_name}</td>
+                      <td dir="ltr" className="p-2.5 font-latin text-xs text-slate-900 text-right tabular-nums">
+                        {o.total} {currency}
+                      </td>
+                      <td className="p-2.5" onClick={(e) => e.stopPropagation()}>
+                        <select
+                          value={o.status}
+                          disabled={isBusy}
+                          onChange={async (e) => {
+                            const nextStatus = e.target.value as OrderStatus;
+                            setBusyId(o.id);
+                            try {
+                              if (nextStatus === 'confirmed') {
+                                await deleteOrderAdmin(o.id);
+                                await onRefresh?.();
+                                showToast('success', 'تم تأكيد الطلب وحذفه تلقائياً');
+                              } else {
+                                await updateOrderAdmin(o.id, { status: nextStatus });
+                                await onRefresh?.();
+                                showToast('success', 'تم تحديث حالة الطلب');
+                              }
+                            } catch (err) {
+                              showToast('error', err instanceof Error ? err.message : 'تعذر تحديث الطلب');
+                            } finally {
+                              setBusyId(null);
+                            }
+                          }}
+                          className="rounded-full border border-[#8ED8F8] bg-[#EBF7FD] px-2.5 py-0.5 font-arabic text-[11px] text-[#1B5870] cursor-pointer disabled:opacity-50"
+                        >
+                          {STATUSES.map((s) => (
+                            <option key={s} value={s}>
+                              {s === 'confirmed' ? `${ORDER_STATUS_AR[s]} (حذف)` : ORDER_STATUS_AR[s]}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className="p-2.5" onClick={(e) => e.stopPropagation()}>
+                        {confirmDeleteId === o.id ? (
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={async () => {
+                                setBusyId(o.id);
+                                try {
+                                  await deleteOrderAdmin(o.id);
+                                  setConfirmDeleteId(null);
+                                  await onRefresh?.();
+                                  showToast('success', 'تم حذف الطلب بنجاح');
+                                } catch (err) {
+                                  showToast('error', err instanceof Error ? err.message : 'تعذر حذف الطلب');
+                                } finally {
+                                  setBusyId(null);
+                                }
+                              }}
+                              className="rounded-lg bg-[#E03A3E] px-2 py-1 font-arabic text-[11px] text-white cursor-pointer disabled:opacity-50"
+                            >
+                              تأكيد
+                            </button>
+                            <button
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="rounded-lg border border-slate-200 bg-white px-2 py-1 font-arabic text-[11px] text-slate-600 cursor-pointer"
+                            >
+                              إلغاء
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusy}
+                            onClick={() => setConfirmDeleteId(o.id)}
+                            aria-label={`حذف الطلب ${o.order_number}`}
+                            className="inline-flex items-center justify-center rounded-lg border border-red-200 bg-red-50 p-1.5 text-[#E03A3E] hover:bg-red-100 cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </div>
   );

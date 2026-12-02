@@ -406,6 +406,7 @@ function AdminShellInner() {
                       navigate('/admin/orders');
                     }}
                     onOpenNoImageProducts={() => navigate('/admin/products?filter=no-image')}
+                    onRefresh={refreshAll}
                   />
                 }
               />
