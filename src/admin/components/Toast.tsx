@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useState } from 'react';
 import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 
-export type AdminToastKind = 'success' | 'error' | 'info';
+export type AdminToastKind = 'success' | 'error' | 'warning' | 'info';
 
 interface ToastItem {
   id: string;
@@ -43,11 +43,13 @@ export function AdminToastProvider({ children }: { children: React.ReactNode }) 
               ? 'bg-[#2DBE3C] text-white'
               : t.kind === 'error'
               ? 'bg-[#E03A3E] text-white'
+              : t.kind === 'warning'
+              ? 'bg-amber-500 text-white'
               : 'bg-[#1B5870] text-white';
           const Icon =
             t.kind === 'success'
               ? CheckCircle2
-              : t.kind === 'error'
+              : t.kind === 'error' || t.kind === 'warning'
               ? AlertTriangle
               : Info;
           return (

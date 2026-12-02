@@ -5,6 +5,7 @@ import { X, ZoomIn } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import ProductCard, { computeDiscountPercent } from '../components/ProductCard';
 import ProductVariantSelectors from '../components/ProductVariantSelectors';
+import HexImage from '../components/puzzle/HexImage';
 import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
 import LoadMorePill from '../components/LoadMorePill';
@@ -23,7 +24,7 @@ import {
   trackProductEvent,
 } from '../services/products';
 import { isAbortError, stableHash } from '../lib/cache';
-import { optimizeStorageUrl } from '../lib/media';
+import { optimizeStorageUrl, productHasImage, shouldHideProductsWithoutImage } from '../lib/media';
 import { SafeRichText } from '../utils/safeRichText';
 import { useProductSeo } from '../lib/seo';
 import { useAppReducedMotion } from '../lib/motion';
@@ -268,7 +269,12 @@ export default function ProductDetailPage() {
   const sizeOptions = useMemo(() => getProductSizeOptions(product), [product]);
   const availableSizeOptions = useMemo(() => getAvailableProductSizes(product), [product]);
 
-  const productImages = useMemo(() => product?.images?.filter(Boolean) || [], [product]);
+  const productImages = useMemo(() => {
+    const raw = Array.isArray(product?.images) ? product.images : [];
+    return Array.from(
+      new Set(raw.map((u) => (typeof u === 'string' ? u.trim() : '')).filter(Boolean))
+    ).slice(0, 6);
+  }, [product]);
 
   useEffect(() => {
     const pid = product?.id || null;
@@ -395,12 +401,19 @@ export default function ProductDetailPage() {
     return productImages;
   }, [activeGallerySource, selectedTypeImages, selectedSizeImages, productImages]);
 
-  // Show 3 thumbnail slots minimum; expand up to 6 when variant/product has more photos
+  // Show ALL unique gallery images up to 6; hide row completely if only 1 image (or 0)
   const thumbSlots = useMemo(() => {
-    if (galleryImages.length > 3) return galleryImages.slice(0, 6);
-    if (galleryImages.length === 3) return galleryImages;
-    return [galleryImages[0] || '', galleryImages[1] || '', galleryImages[2] || ''];
+    const unique = Array.from(
+      new Set(galleryImages.map((u) => (typeof u === 'string' ? u.trim() : '')).filter(Boolean))
+    );
+    return unique.slice(0, 6);
   }, [galleryImages]);
+
+  const hideNoImage = shouldHideProductsWithoutImage(settings);
+  const visibleRelatedProducts = useMemo(
+    () => (hideNoImage ? relatedProducts.filter((p) => productHasImage(p)) : relatedProducts),
+    [relatedProducts, hideNoImage]
+  );
 
   if (loadingProduct) {
     return (
@@ -492,22 +505,23 @@ export default function ProductDetailPage() {
             onClick={() => activeImage && setZoomOpen(true)}
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
-            className={`relative aspect-square w-full overflow-hidden rounded-[16px] cursor-zoom-in group ${
-              product.section === 'puzzle' ? 'bg-[#EBF7FD] p-4 sm:p-6' : 'bg-[#7A7A7A]'
+            className={`relative w-full rounded-[16px] ${
+              activeImage ? 'cursor-zoom-in' : 'cursor-default'
+            } group ${
+              product.section === 'puzzle'
+                ? 'flex items-center justify-center overflow-visible py-5 sm:py-7'
+                : 'aspect-square overflow-hidden bg-[#E5E7EB]'
             }`}
           >
-            <div
-              className="relative h-full w-full"
-              style={
-                product.section === 'puzzle'
-                  ? { filter: 'drop-shadow(0 6px 16px rgba(0, 110, 160, 0.2))' }
-                  : undefined
-              }
-            >
-              <div
-                className="relative h-full w-full overflow-hidden bg-[#7A7A7A]"
-                style={product.section === 'puzzle' ? { clipPath: HEXAGON_CLIP_PATH } : undefined}
-              >
+            {product.section === 'puzzle' ? (
+              <HexImage
+                src={optimizedActiveImage}
+                alt={product.name}
+                hoverScale={false}
+                className="w-[82%] max-w-[420px] mx-auto"
+              />
+            ) : (
+              <div className="relative h-full w-full overflow-hidden bg-[#E5E7EB]">
                 <AnimatePresence mode="sync" initial={false}>
                   {optimizedActiveImage ? (
                     <m.img
@@ -540,11 +554,11 @@ export default function ProductDetailPage() {
                       className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
                     />
                   ) : (
-                    <div className="h-full w-full bg-[#7A7A7A]" aria-hidden="true" />
+                    <div className="h-full w-full bg-[#E5E7EB]" aria-hidden="true" />
                   )}
                 </AnimatePresence>
               </div>
-            </div>
+            )}
 
             {optimizedActiveImage && (
               <span className="absolute bottom-3 left-3 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-black/50 text-white backdrop-blur-xs">
@@ -553,36 +567,31 @@ export default function ProductDetailPage() {
             )}
           </div>
 
-          {/* Thumbnails Row (3 slots default, expands cleanly up to 6 for multi-image options) */}
-          <div className="mt-2.5 grid grid-cols-3 gap-2 max-w-[270px] sm:max-w-[320px]">
-            {thumbSlots.map((thumb, idx) => {
-              const optThumb = optimizeStorageUrl(thumb, { width: 220, quality: 75 });
-              const isThumbSelected = Boolean(thumb) && safeImgIdx === idx;
-              const isPuzzleProd = product.section === 'puzzle';
-              return (
-                <button
-                  key={`${thumb || 'empty'}-${idx}`}
-                  type="button"
-                  disabled={!thumb}
-                  onClick={() => {
-                    if (thumb) setActiveImgIdx(idx);
-                  }}
-                  aria-label={`View image ${idx + 1}`}
-                  className={`aspect-square overflow-hidden rounded-[8px] border-2 transition-all ${
-                    isPuzzleProd ? 'bg-[#EBF7FD] p-1' : 'bg-black'
-                  } ${
-                    thumb ? 'cursor-pointer' : 'cursor-default'
-                  } ${
-                    isThumbSelected
-                      ? 'border-[#00AEEF] ring-2 ring-[#00AEEF]/30'
-                      : 'border-transparent opacity-85 hover:opacity-100'
-                  }`}
-                >
-                  <div
-                    className={`h-full w-full overflow-hidden ${isPuzzleProd ? 'bg-slate-200' : 'bg-black'}`}
-                    style={isPuzzleProd ? { clipPath: HEXAGON_CLIP_PATH } : undefined}
+          {/* Thumbnails Row (shown only when >1 unique image exists, up to 6) */}
+          {thumbSlots.length > 1 && (
+            <div className="mt-2.5 grid grid-cols-3 gap-2 max-w-[270px] sm:max-w-[320px]">
+              {thumbSlots.map((thumb, idx) => {
+                const optThumb = optimizeStorageUrl(thumb, { width: 220, quality: 75 });
+                const isThumbSelected = safeImgIdx === idx;
+                const isPuzzleProd = product.section === 'puzzle';
+                return (
+                  <button
+                    key={`${thumb}-${idx}`}
+                    type="button"
+                    onClick={() => setActiveImgIdx(idx)}
+                    aria-label={`View image ${idx + 1}`}
+                    className={`aspect-square overflow-hidden rounded-[8px] border-2 transition-all cursor-pointer ${
+                      isPuzzleProd ? 'bg-[#EBF7FD] p-1' : 'bg-[#E5E7EB]'
+                    } ${
+                      isThumbSelected
+                        ? 'border-[#00AEEF] ring-2 ring-[#00AEEF]/30'
+                        : 'border-transparent opacity-85 hover:opacity-100'
+                    }`}
                   >
-                    {optThumb ? (
+                    <div
+                      className={`h-full w-full overflow-hidden ${isPuzzleProd ? 'bg-[#DDF1FB]' : 'bg-[#E5E7EB]'}`}
+                      style={isPuzzleProd ? { clipPath: HEXAGON_CLIP_PATH } : undefined}
+                    >
                       <img
                         src={optThumb}
                         alt={`${product.name} ${idx + 1}`}
@@ -592,14 +601,12 @@ export default function ProductDetailPage() {
                         decoding="async"
                         className="h-full w-full object-cover"
                       />
-                    ) : (
-                      <div className="h-full w-full bg-black" aria-hidden="true" />
-                    )}
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {/* Product Name + Price + Old Price + Red Discount Badge */}
           <div className="mt-3 px-0.5">
@@ -753,7 +760,7 @@ export default function ProductDetailPage() {
       </div>
 
       {/* MAY YOU LIKE */}
-      {relatedProducts.length > 0 && (
+      {visibleRelatedProducts.length > 0 && (
         <section aria-label="May you like" className="mt-6">
           <h2
             className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
@@ -763,7 +770,7 @@ export default function ProductDetailPage() {
           </h2>
 
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-            {relatedProducts.slice(0, relatedLimit).map((item, idx) => (
+            {visibleRelatedProducts.slice(0, relatedLimit).map((item, idx) => (
               <ProductCard
                 key={item.id}
                 product={item}
@@ -774,7 +781,7 @@ export default function ProductDetailPage() {
           </div>
 
           <LoadMorePill
-            visible={relatedLimit < relatedProducts.length}
+            visible={relatedLimit < visibleRelatedProducts.length}
             onClick={() => setRelatedLimit((n) => n + 10)}
           />
         </section>
@@ -805,21 +812,14 @@ export default function ProductDetailPage() {
             {product.section === 'puzzle' ? (
               <div
                 onClick={(e) => e.stopPropagation()}
-                style={{ filter: 'drop-shadow(0 10px 28px rgba(0, 0, 0, 0.5))' }}
-                className="aspect-square w-[min(85vw,85vh)] flex items-center justify-center"
+                className="flex items-center justify-center w-[min(82vw,68vh)]"
               >
-                <div
-                  style={{ clipPath: HEXAGON_CLIP_PATH }}
-                  className="h-full w-full overflow-hidden bg-white"
-                >
-                  <img
-                    src={activeImage}
-                    alt={product.name}
-                    width={900}
-                    height={900}
-                    className="h-full w-full object-cover"
-                  />
-                </div>
+                <HexImage
+                  src={activeImage}
+                  alt={product.name}
+                  hoverScale={false}
+                  className="w-full"
+                />
               </div>
             ) : (
               <img

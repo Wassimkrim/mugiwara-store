@@ -34,7 +34,10 @@ export default function SettingsPage({
   onRefresh,
 }: SettingsPageProps) {
   const { showToast } = useAdminToast();
-  const [form, setForm] = useState<StoreSettings>(settings);
+  const [form, setForm] = useState<StoreSettings>(() => ({
+    ...settings,
+    hide_products_without_image: settings.hide_products_without_image !== false,
+  }));
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
 
@@ -183,6 +186,26 @@ export default function SettingsPage({
             <input type="text" value={form.interface_texts.load_more_btn} onChange={(e) => updateText('load_more_btn', e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-xs" />
           </div>
         </div>
+      </div>
+
+      {/* Hide Products Without Image */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 flex items-center justify-between gap-3">
+        <div>
+          <h3 className="font-arabic text-base font-bold text-[#1B5870]">
+            إخفاء المنتجات التي بلا صورة
+          </h3>
+          <p className="font-arabic text-xs text-slate-500">
+            عند التفعيل لا تظهر المنتجات التي لا تحتوي على صور في قوائم المتجر ومعرض البازل.
+          </p>
+        </div>
+        <input
+          type="checkbox"
+          checked={form.hide_products_without_image !== false}
+          onChange={(e) =>
+            setForm({ ...form, hide_products_without_image: e.target.checked })
+          }
+          className="h-5 w-5 accent-[#00AEEF] cursor-pointer shrink-0"
+        />
       </div>
 
       {/* Maintenance Mode */}

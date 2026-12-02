@@ -36,11 +36,15 @@ interface OrderFormSectionProps {
   items: OrderItemPayload[];
   allowQtyEdit?: boolean;
   isCustom?: boolean;
+  hideDelivery?: boolean;
   customDesignUrls?: string[];
   extraNotesPrefix?: string;
   onSuccessClearCart?: () => void;
   onClose?: () => void;
   validateBeforeSubmit?: () => string | null;
+  uploadPending?: boolean;
+  submitBlocked?: boolean;
+  secondaryAction?: React.ReactNode;
 }
 
 const ALGERIAN_PHONE_REGEX = /^0[567]\d{8}$/;
@@ -49,11 +53,15 @@ export default function OrderFormSection({
   items: initialItems,
   allowQtyEdit = false,
   isCustom = false,
+  hideDelivery = false,
   customDesignUrls = [],
   extraNotesPrefix = '',
   onSuccessClearCart,
   onClose,
   validateBeforeSubmit,
+  uploadPending = false,
+  submitBlocked = false,
+  secondaryAction,
 }: OrderFormSectionProps) {
   const { deliveryRates, settings } = useStore();
   const currency = settings.currency_label || 'DA';
@@ -154,17 +162,18 @@ export default function OrderFormSection({
 
   const sortedWilayaOffices = useMemo(() => {
     if (wilayaOffices.length === 0) return [];
+    if (deliveryType !== 'home' || !commune) return wilayaOffices;
     const matching: ZrOffice[] = [];
     const others: ZrOffice[] = [];
     for (const office of wilayaOffices) {
-      if (commune && doesOfficeMatchCommune(office, commune, communes)) {
+      if (doesOfficeMatchCommune(office, commune, communes)) {
         matching.push(office);
       } else {
         others.push(office);
       }
     }
     return [...matching, ...others];
-  }, [wilayaOffices, commune, communes]);
+  }, [wilayaOffices, deliveryType, commune, communes]);
 
   const formatOfficeLabel = (office: ZrOffice) =>
     `${office.name} — ${office.commune}${office.address ? ` (${office.address})` : ''}`;
@@ -206,7 +215,7 @@ export default function OrderFormSection({
   };
 
   useEffect(() => {
-    if (wilayaCode === null) {
+    if (hideDelivery || wilayaCode === null || deliveryType !== 'home') {
       setCommunes([]);
       setCommunesError(null);
       setCommunesLoading(false);
@@ -227,13 +236,14 @@ export default function OrderFormSection({
     return () => {
       active = false;
     };
-  }, [wilayaCode]);
+  }, [wilayaCode, deliveryType]);
 
   useEffect(() => {
     if (wilayaDeliveryMode === 'home_only' && deliveryType !== 'home') {
       setDeliveryType('home');
     } else if (wilayaDeliveryMode === 'desk_only' && deliveryType !== 'desk') {
       setDeliveryType('desk');
+      setCommune('');
     }
   }, [wilayaDeliveryMode, deliveryType]);
 
@@ -316,9 +326,12 @@ export default function OrderFormSection({
   const handleSelectDirectoryOffice = (rate: DeliveryRate, office: ZrOffice) => {
     const mode = resolveWilayaDeliveryMode(settings, rate.wilaya_code);
     setWilayaCode(rate.wilaya_code);
-    setCommune(office.commune);
     if (mode !== 'home_only') {
       setDeliveryType('desk');
+      setCommune('');
+    } else {
+      setDeliveryType('home');
+      setCommune(office.commune);
     }
     setManualDeskMode(false);
     setSelectedOfficeId(office.id);
@@ -328,7 +341,7 @@ export default function OrderFormSection({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || uploadPending) return;
     setErrorMsg(null);
 
     if (validateBeforeSubmit) {
@@ -341,7 +354,13 @@ export default function OrderFormSection({
 
     const cleanName = customerName.trim();
     const cleanPhone = phone.replace(/\s+/g, '').trim();
-    const finalCommune = commune.trim();
+    const selectedOffice = selectedOfficeId
+      ? wilayaOffices.find((o) => o.id === selectedOfficeId)
+      : undefined;
+    const finalCommune =
+      deliveryType === 'desk'
+        ? selectedOffice?.commune || deskName.trim() || selectedRate?.wilaya_name || 'مكتب ZR EXPRESS'
+        : commune.trim();
 
     if (cleanName.length < 3) {
       setErrorMsg('يرجى إدخال الاسم الكامل (3 أحرف على الأقل).');
@@ -351,26 +370,32 @@ export default function OrderFormSection({
       setErrorMsg('رقم الهاتف غير صحيح. يجب أن يبدأ بـ 05 أو 06 أو 07 ويتكون من 10 أرقام.');
       return;
     }
-    if (wilayaCode === null || !selectedRate) {
-      setErrorMsg('يرجى اختيار الولاية.');
-      return;
+    if (!hideDelivery) {
+      if (wilayaCode === null || !selectedRate) {
+        setErrorMsg('يرجى اختيار الولاية.');
+        return;
+      }
+      if (deliveryType === 'home' && !finalCommune) {
+        setErrorMsg('يرجى اختيار أو كتابة البلدية.');
+        return;
+      }
+      if (deliveryType === 'home' && address.trim().length < 4) {
+        setErrorMsg('يرجى إدخال العنوان الكامل للتوصيل إلى المنزل.');
+        return;
+      }
+      if (deliveryType === 'desk' && deskName.trim().length < 2) {
+        setErrorMsg(
+          wilayaOffices.length > 0 && !manualDeskMode
+            ? 'يرجى اختيار مكتب ZR EXPRESS المتاح.'
+            : 'يرجى كتابة اسم مكتب أو وكالة ZR EXPRESS.'
+        );
+        return;
+      }
     }
-    if (!finalCommune) {
-      setErrorMsg('يرجى اختيار أو كتابة البلدية.');
-      return;
-    }
-    if (deliveryType === 'home' && address.trim().length < 4) {
-      setErrorMsg('يرجى إدخال العنوان الكامل للتوصيل إلى المنزل.');
-      return;
-    }
-    if (deliveryType === 'desk' && deskName.trim().length < 2) {
-      setErrorMsg(
-        wilayaOffices.length > 0 && !manualDeskMode
-          ? 'يرجى اختيار مكتب ZR EXPRESS المتاح.'
-          : 'يرجى كتابة اسم مكتب أو وكالة ZR EXPRESS.'
-      );
-      return;
-    }
+
+    const fallbackWilayaCode = Number(
+      enabledRates[0]?.wilaya_code ?? wilayasList[0]?.wilaya_code ?? 16
+    );
 
     setSubmitting(true);
     try {
@@ -378,11 +403,15 @@ export default function OrderFormSection({
       const result = await submitOrderRpc({
         customer_name: cleanName,
         phone: cleanPhone,
-        wilaya_code: Number(selectedRate.wilaya_code),
-        commune: finalCommune,
-        address: deliveryType === 'home' ? address.trim() : deskName.trim(),
-        delivery_type: deliveryType,
-        desk_name: deliveryType === 'desk' ? deskName.trim() : undefined,
+        wilaya_code: hideDelivery ? fallbackWilayaCode : Number(selectedRate!.wilaya_code),
+        commune: hideDelivery ? 'غير محدد' : finalCommune,
+        address: hideDelivery
+          ? 'طلب مخصص — بدون بيانات توصيل'
+          : deliveryType === 'home'
+            ? address.trim()
+            : deskName.trim(),
+        delivery_type: hideDelivery ? 'home' : deliveryType,
+        desk_name: !hideDelivery && deliveryType === 'desk' ? deskName.trim() : undefined,
         notes: combinedNotes || undefined,
         coupon_code: appliedCoupon?.valid ? appliedCoupon.code : undefined,
         items: isCustom
@@ -450,7 +479,10 @@ export default function OrderFormSection({
           تم تسجيل طلبك بنجاح!
         </h3>
         <p className="font-arabic text-sm text-slate-600 mt-2 max-w-sm">
-          شكراً لتعاملك مع <span className="font-latin text-[#00AEEF]">{settings.store_name || 'MUGIWARA STORE'}</span>. سنتصل بك قريباً لتأكيد طلبك وشحنه عبر ZR EXPRESS.
+          شكراً لتعاملك مع <span className="font-latin text-[#00AEEF]">{settings.store_name || 'MUGIWARA STORE'}</span>.{' '}
+          {hideDelivery || isCustom
+            ? 'سنتصل بك قريباً لتأكيد تفاصيل طلبك المخصص.'
+            : 'سنتصل بك قريباً لتأكيد طلبك وشحنه عبر ZR EXPRESS.'}
         </p>
 
         <div className="mt-5 w-full max-w-xs rounded-2xl bg-[#F0F9FE] border border-[#8ED8F8] p-4">
@@ -509,26 +541,28 @@ export default function OrderFormSection({
   return (
     <form dir="rtl" onSubmit={handleSubmit} className="space-y-3.5 text-right">
       {/* ZR EXPRESS & COD Trust Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#EBF7FD] border border-[#8ED8F8]/60 px-3.5 py-2.5">
-        <div className="flex items-center gap-2">
-          <Truck className="h-4 w-4 text-[#00AEEF]" />
-          <span className="font-arabic text-xs text-[#1B5870]">
-            التوصيل السريع عبر <strong className="font-latin">ZR EXPRESS</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => setOfficesModalOpen(true)}
-            className="inline-flex items-center gap-1 rounded-full bg-white border border-[#8ED8F8] px-2.5 py-0.5 font-arabic text-[10.5px] font-bold text-[#00AEEF] hover:bg-[#F0F9FE] cursor-pointer"
-          >
-            <Building2 className="h-3 w-3" />
-            <span>المكاتب المتاحة</span>
-          </button>
+      {!hideDelivery && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#EBF7FD] border border-[#8ED8F8]/60 px-3.5 py-2.5">
+          <div className="flex items-center gap-2">
+            <Truck className="h-4 w-4 text-[#00AEEF]" />
+            <span className="font-arabic text-xs text-[#1B5870]">
+              التوصيل السريع عبر <strong className="font-latin">ZR EXPRESS</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => setOfficesModalOpen(true)}
+              className="inline-flex items-center gap-1 rounded-full bg-white border border-[#8ED8F8] px-2.5 py-0.5 font-arabic text-[10.5px] font-bold text-[#00AEEF] hover:bg-[#F0F9FE] cursor-pointer"
+            >
+              <Building2 className="h-3 w-3" />
+              <span>المكاتب المتاحة</span>
+            </button>
+          </div>
+          <div className="flex items-center gap-1.5 text-[#2DBE3C]">
+            <Banknote className="h-4 w-4" />
+            <span className="font-arabic text-xs">الدفع عند الاستلام</span>
+          </div>
         </div>
-        <div className="flex items-center gap-1.5 text-[#2DBE3C]">
-          <Banknote className="h-4 w-4" />
-          <span className="font-arabic text-xs">الدفع عند الاستلام</span>
-        </div>
-      </div>
+      )}
 
       {/* Single product quantity stepper */}
       {allowQtyEdit && initialItems.length === 1 && (
@@ -616,8 +650,11 @@ export default function OrderFormSection({
         </div>
       </div>
 
-      {/* Wilaya + Commune */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+      {/* Wilaya + Commune + Delivery Type + Address (hidden when hideDelivery is true) */}
+      {!hideDelivery && (
+      <>
+      {/* Wilaya + Commune (hidden when desk delivery is selected) */}
+      <div className={`grid grid-cols-1 gap-3 ${deliveryType === 'home' ? 'sm:grid-cols-2' : ''}`}>
         <div>
           <label className="block font-arabic text-xs text-slate-700 mb-1">
             الولاية <span className="text-red-500">*</span>
@@ -637,20 +674,22 @@ export default function OrderFormSection({
           </select>
         </div>
 
-        <div>
-          <label className="block font-arabic text-xs text-slate-700 mb-1">
-            البلدية <span className="text-red-500">*</span>
-          </label>
-          <CommuneCombobox
-            wilayaCode={wilayaCode}
-            communes={communes}
-            loading={communesLoading}
-            error={communesError}
-            value={commune}
-            onChange={setCommune}
-            officeCommunes={wilayaOffices.map((o) => o.commune)}
-          />
-        </div>
+        {deliveryType === 'home' && (
+          <div>
+            <label className="block font-arabic text-xs text-slate-700 mb-1">
+              البلدية <span className="text-red-500">*</span>
+            </label>
+            <CommuneCombobox
+              wilayaCode={wilayaCode}
+              communes={communes}
+              loading={communesLoading}
+              error={communesError}
+              value={commune}
+              onChange={setCommune}
+              officeCommunes={wilayaOffices.map((o) => o.commune)}
+            />
+          </div>
+        )}
       </div>
 
       {/* Delivery Type */}
@@ -687,7 +726,10 @@ export default function OrderFormSection({
           {wilayaDeliveryMode !== 'home_only' && (
             <button
               type="button"
-              onClick={() => setDeliveryType('desk')}
+              onClick={() => {
+                setDeliveryType('desk');
+                setCommune('');
+              }}
               className={`min-h-[48px] rounded-xl border p-2.5 text-center transition-all cursor-pointer ${
                 deliveryType === 'desk'
                   ? 'border-[#00AEEF] bg-[#EBF7FD] text-[#1B5870] shadow-xs'
@@ -835,6 +877,8 @@ export default function OrderFormSection({
           )}
         </div>
       )}
+      </>
+      )}
 
       {/* Notes */}
       <div>
@@ -903,6 +947,7 @@ export default function OrderFormSection({
       )}
 
       {/* Summary */}
+      {!(hideDelivery && isCustom) && (
       <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3.5 space-y-2">
         {!isCustom && !allowQtyEdit && effectiveItems.length > 0 && (
           <div className="space-y-1.5 pb-2 border-b border-slate-200/80">
@@ -964,16 +1009,18 @@ export default function OrderFormSection({
             </span>
           </div>
         )}
-        <div className="flex items-center justify-between text-xs text-slate-600">
-          <span className="font-arabic">سعر التوصيل (تقديري)</span>
-          {isFreeDelivery ? (
-            <span className="font-arabic text-[#2DBE3C]">توصيل مجاني!</span>
-          ) : (
-            <span dir="ltr" className="font-latin text-sm font-bold text-slate-900 tabular-nums">
-              {deliveryFee} {currency}
-            </span>
-          )}
-        </div>
+        {!hideDelivery && (
+          <div className="flex items-center justify-between text-xs text-slate-600">
+            <span className="font-arabic">سعر التوصيل (تقديري)</span>
+            {isFreeDelivery ? (
+              <span className="font-arabic text-[#2DBE3C]">توصيل مجاني!</span>
+            ) : (
+              <span dir="ltr" className="font-latin text-sm font-bold text-slate-900 tabular-nums">
+                {deliveryFee} {currency}
+              </span>
+            )}
+          </div>
+        )}
         {!isCustom && (
           <div className="border-t border-slate-200 pt-2 flex items-center justify-between">
             <span className="font-arabic text-base font-bold text-slate-900">المجموع الكلي</span>
@@ -983,6 +1030,7 @@ export default function OrderFormSection({
           </div>
         )}
       </div>
+      )}
 
       {errorMsg && (
         <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 p-3 text-red-700">
@@ -991,24 +1039,34 @@ export default function OrderFormSection({
         </div>
       )}
 
-      <button
-        type="submit"
-        disabled={submitting}
-        className="w-full min-h-[50px] rounded-2xl py-3 font-arabic text-lg text-white shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-60 cursor-pointer btn-order-glow"
-        style={{ backgroundColor: 'var(--color-red-accent)' }}
-      >
-        {submitting ? (
-          <>
-            <Loader2 className="h-5 w-5 animate-spin" />
-            <span>جاري تأكيد الطلب...</span>
-          </>
-        ) : (
-          <span>تأكيد الطلب</span>
-        )}
-      </button>
+      <div className={secondaryAction ? 'grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-stretch' : ''}>
+        <button
+          type="submit"
+          disabled={submitting || uploadPending || submitBlocked}
+          className="w-full min-h-[50px] rounded-2xl py-3 px-4 font-arabic text-base sm:text-lg text-white shadow-md flex items-center justify-center gap-2 transition-transform active:scale-[0.98] disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer btn-order-glow"
+          style={{ backgroundColor: 'var(--color-red-accent)' }}
+        >
+          {uploadPending ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span>جاري رفع الصور...</span>
+            </>
+          ) : submitting ? (
+            <>
+              <Loader2 className="h-5 w-5 animate-spin" />
+              <span>جاري تأكيد الطلب...</span>
+            </>
+          ) : (
+            <span>تأكيد الطلب</span>
+          )}
+        </button>
+
+        {secondaryAction}
+      </div>
 
       {/* Searchable ZR EXPRESS Offices Directory Modal */}
-      {officesModalOpen &&
+      {!hideDelivery &&
+        officesModalOpen &&
         typeof document !== 'undefined' &&
         createPortal(
           <div

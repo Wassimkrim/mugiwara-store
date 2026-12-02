@@ -153,6 +153,38 @@ a,
   scrollbar-width: none;
 }
 
+/* Hexagon shadow-only hover & press interaction (never animates filter) */
+.hex-shadow-interactive {
+  transition: transform 200ms ease-out;
+}
+
+.hex-shadow-hover-layer {
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hex-shadow-interactive:hover,
+  .group:hover .hex-shadow-interactive {
+    transform: scale(1.04);
+    will-change: transform;
+  }
+
+  .hex-shadow-interactive:hover .hex-shadow-hover-layer,
+  .group:hover .hex-shadow-interactive .hex-shadow-hover-layer {
+    opacity: 1;
+  }
+}
+
+.hex-shadow-interactive:active {
+  transform: scale(1.04);
+  will-change: transform;
+}
+
+.hex-shadow-interactive:active .hex-shadow-hover-layer {
+  opacity: 1;
+}
+
 /* Print sheet styles for admin order invoices */
 @media print {
   .no-print {

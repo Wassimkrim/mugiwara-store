@@ -21,3 +21,17 @@ export function optimizeStorageUrl(
 
   return clean;
 }
+
+export function productHasImage(
+  product?: { images?: Array<string | null | undefined> | null } | null
+): boolean {
+  if (!product || !Array.isArray(product.images)) return false;
+  return product.images.some((url) => typeof url === 'string' && url.trim().length > 0);
+}
+
+export function shouldHideProductsWithoutImage(
+  settings?: { hide_products_without_image?: boolean } | null
+): boolean {
+  return settings?.hide_products_without_image !== false;
+}
+

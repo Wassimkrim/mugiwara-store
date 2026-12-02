@@ -25,7 +25,7 @@ import { hasCachedData, isAbortError, stableHash } from '../lib/cache';
 import { getCanonicalUrl, resolveAbsoluteUrl, usePageSeo } from '../lib/seo';
 import { productMatchesTypeFilter } from '../lib/variants';
 import { useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
-import { optimizeStorageUrl } from '../lib/media';
+import { optimizeStorageUrl, productHasImage, shouldHideProductsWithoutImage } from '../lib/media';
 import { prefetchCategorySlug, scheduleIdleTask } from '../lib/prefetch';
 import { useDelayedFlag } from '../lib/useDelayedFlag';
 import type { Category, Product, ProductType } from '../types/store';
@@ -251,15 +251,19 @@ export default function HomePage() {
     return [match, ...mugsCategories.filter((c) => c.id !== match.id)];
   }, [mugsCategories, pendingCategory]);
 
+  const hideNoImage = shouldHideProductsWithoutImage(settings);
+
   const trendingOrFilteredProducts = useMemo(() => {
-    if (selectedTypeId) {
-      if (typeProducts.length > 0) return typeProducts;
-      return trendingProducts.filter(
-        (p) => p.section === PAGE_SECTION && productMatchesTypeFilter(p, selectedTypeId)
-      );
-    }
-    return trendingProducts;
-  }, [trendingProducts, typeProducts, selectedTypeId]);
+    const baseList = selectedTypeId
+      ? typeProducts.length > 0
+        ? typeProducts
+        : trendingProducts.filter(
+            (p) => p.section === PAGE_SECTION && productMatchesTypeFilter(p, selectedTypeId)
+          )
+      : trendingProducts;
+
+    return hideNoImage ? baseList.filter((p) => productHasImage(p)) : baseList;
+  }, [trendingProducts, typeProducts, selectedTypeId, hideNoImage]);
 
   const visibleProducts = trendingOrFilteredProducts.slice(0, visibleCount);
   const hasMore = visibleCount < trendingOrFilteredProducts.length;
@@ -433,7 +437,7 @@ export default function HomePage() {
         <PromoStrip section="mugs" />
 
         {/* TRENDING Title + 2-col (mobile) / 5-col (desktop) Product Grid */}
-        {((!bootSplashActive && (catalogLoading || trendingLoading)) || Boolean(selectedTypeId) || trendingOrFilteredProducts.length > 0) && (
+        {((!bootSplashActive && (catalogLoading || trendingLoading)) || Boolean(selectedTypeId) || trendingProducts.length > 0 || trendingOrFilteredProducts.length > 0) && (
           <section
             ref={productsSectionRef}
             aria-label="Trending products"
@@ -464,15 +468,19 @@ export default function HomePage() {
             ) : visibleProducts.length === 0 ? (
               <div dir="rtl" className="rounded-2xl bg-white/90 p-6 text-center shadow-xs">
                 <p className="font-arabic text-sm sm:text-base text-slate-600">
-                  لا توجد منتجات في هذا النوع حالياً
+                  {selectedTypeId
+                    ? 'لا توجد منتجات في هذا النوع حالياً'
+                    : 'لا توجد منتجات متوفرة حالياً'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => setSelectedTypeId(null)}
-                  className="mt-3 rounded-full bg-[#00AEEF] px-5 py-1.5 font-arabic text-xs sm:text-sm text-white hover:brightness-105 cursor-pointer"
-                >
-                  عرض جميع المنتجات
-                </button>
+                {selectedTypeId && (
+                  <button
+                    type="button"
+                    onClick={() => setSelectedTypeId(null)}
+                    className="mt-3 rounded-full bg-[#00AEEF] px-5 py-1.5 font-arabic text-xs sm:text-sm text-white hover:brightness-105 cursor-pointer"
+                  >
+                    عرض جميع المنتجات
+                  </button>
+                )}
               </div>
             ) : (
               <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5 lg:gap-4">

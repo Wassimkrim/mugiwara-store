@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { resolveCustomDesignShareUrl } from '../../services/storeService';
+import { getDesignPreviewUrl } from '../../services/designUpload';
 import type { CartItem, PuzzleCell } from '../../types/store';
 
 const DRAFT_KEY = 'mugiwara_puzzle_draft_v1';
@@ -63,22 +63,16 @@ export function usePuzzleDraft(params: {
 
   useEffect(() => {
     if (!customPathsKey) return;
-    let active = true;
     const paths = customPathsKey.split('|').filter((p) => !customUrls[p]);
     if (paths.length === 0) return;
-    Promise.all(
-      paths.map(async (p) => [p, await resolveCustomDesignShareUrl(p)] as const)
-    ).then((pairs) => {
-      if (!active) return;
-      setCustomUrls((prev) => {
-        const next = { ...prev };
-        for (const [p, url] of pairs) next[p] = url;
-        return next;
-      });
-    });
-    return () => {
-      active = false;
-    };
+    const updates: Record<string, string> = {};
+    for (const p of paths) {
+      const localUrl = getDesignPreviewUrl(p);
+      if (localUrl) updates[p] = localUrl;
+    }
+    if (Object.keys(updates).length > 0) {
+      setCustomUrls((prev) => ({ ...prev, ...updates }));
+    }
   }, [customPathsKey, customUrls]);
 
   const clearDraftStorage = useCallback(() => {

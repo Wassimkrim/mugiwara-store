@@ -1,3 +1,8 @@
+import {
+  MAX_CUSTOM_DESIGN_BYTES,
+  compressCanvasToWebpUnderLimit,
+  validateDesignImageFile,
+} from '../../services/designUpload';
 import type { Product, PuzzleCell, PuzzleConfig } from '../../types/store';
 
 export interface HexSlotGeometry {
@@ -31,23 +36,10 @@ export interface PuzzlePricingResult {
 }
 
 const SQRT3 = Math.sqrt(3);
-export const MAX_PUZZLE_CUSTOM_BYTES = 5 * 1024 * 1024; // 5 MB
-const ALLOWED_PUZZLE_MIMES = new Set([
-  'image/jpeg',
-  'image/png',
-  'image/webp',
-  'image/gif',
-  'image/avif',
-]);
+export const MAX_PUZZLE_CUSTOM_BYTES = MAX_CUSTOM_DESIGN_BYTES; // 5 MB
 
 export function validatePuzzleImageFile(file: File): string | null {
-  if (!ALLOWED_PUZZLE_MIMES.has(file.type)) {
-    return 'يرجى اختيار صورة صالحة فقط (PNG, JPG, WebP, GIF, AVIF)';
-  }
-  if (file.size > MAX_PUZZLE_CUSTOM_BYTES) {
-    return 'حجم الصورة يتجاوز الحد الأقصى المسموح به (5 ميغابايت)';
-  }
-  return null;
+  return validateDesignImageFile(file);
 }
 
 export function getPuzzleProductSquareImage(product?: Product | null): string {
@@ -214,10 +206,7 @@ export async function exportCroppedHexWebp(params: {
   ctx.drawImage(imgEl, -imgEl.width / 2, -imgEl.height / 2);
   ctx.restore();
 
-  const blob = await new Promise<Blob | null>((resolve) =>
-    canvas.toBlob(resolve, 'image/webp', 0.85)
-  );
-  if (!blob) throw new Error('تعذر ضغط الصورة');
+  const blob = await compressCanvasToWebpUnderLimit(canvas, 0.85);
   return new File([blob], 'puzzle-crop.webp', { type: 'image/webp' });
 }
 

@@ -322,6 +322,7 @@ export interface StoreSettings {
   font_scale?: number;
   wilaya_delivery_modes?: Record<string, WilayaDeliveryMode>;
   zr_offices?: ZrOffice[];
+  hide_products_without_image?: boolean;
   interface_texts: {
     categories_title: string;
     products_title: string;

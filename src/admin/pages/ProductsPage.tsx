@@ -1,5 +1,6 @@
-import React, { useMemo, useState } from 'react';
-import { Copy, Edit3, Flame, Plus, Search, Trash2 } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Copy, Edit3, Flame, Image as ImageIcon, Plus, Search, Trash2 } from 'lucide-react';
 import ConfirmDialog from '../components/ConfirmDialog';
 import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
@@ -14,7 +15,9 @@ import {
   deleteProducts,
   upsertProduct,
 } from '../../services/adminService';
+import { productHasImage } from '../../lib/media';
 import { productMatchesSizeFilter, productMatchesTypeFilter } from '../../lib/variants';
+import HexImage from '../../components/puzzle/HexImage';
 import type {
   Category,
   Product,
@@ -48,6 +51,8 @@ export default function ProductsPage({
   onRefresh,
 }: ProductsPageProps) {
   const { showToast } = useAdminToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filterParam = searchParams.get('filter');
   const [activeSection, setActiveSection] = useState<ProductSection>('mugs');
   const [search, setSearch] = useState('');
   const [catF, setCatF] = useState('all');
@@ -56,6 +61,36 @@ export default function ProductsPage({
   const [stockF, setStockF] = useState<'all' | 'in' | 'out'>('all');
   const [discF, setDiscF] = useState<'all' | 'yes' | 'no'>('all');
   const [trendF, setTrendF] = useState<'all' | 'yes' | 'no'>('all');
+  const [imgF, setImgF] = useState<'all' | 'with' | 'without'>(() =>
+    filterParam === 'no-image' ? 'without' : 'all'
+  );
+  const autoSwitchedNoImageRef = useRef(false);
+
+  useEffect(() => {
+    if (filterParam === 'no-image') {
+      setImgF('without');
+    } else {
+      autoSwitchedNoImageRef.current = false;
+    }
+  }, [filterParam]);
+
+  useEffect(() => {
+    if (filterParam !== 'no-image' || autoSwitchedNoImageRef.current || products.length === 0) {
+      return;
+    }
+    const currentHasNoImg = products.some(
+      (p) => p.section === activeSection && !productHasImage(p)
+    );
+    if (!currentHasNoImg) {
+      const firstSectionWithMissing = SECTION_TABS.find((tab) =>
+        products.some((p) => p.section === tab.key && !productHasImage(p))
+      );
+      if (firstSectionWithMissing) {
+        setActiveSection(firstSectionWithMissing.key);
+      }
+    }
+    autoSwitchedNoImageRef.current = true;
+  }, [filterParam, products, activeSection]);
 
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [moveCategoryId, setMoveCategoryId] = useState('');
@@ -126,6 +161,14 @@ export default function ProductsPage({
     setBulkSizeName('');
   };
 
+  const noImageCountsBySection = useMemo(() => {
+    const counts: Record<ProductSection, number> = { mugs: 0, poster: 0, puzzle: 0 };
+    for (const p of products) {
+      if (p.section in counts && !productHasImage(p)) counts[p.section] += 1;
+    }
+    return counts;
+  }, [products]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
     return products.filter((p) => {
@@ -145,9 +188,12 @@ export default function ProductsPage({
       if (discF === 'no' && hasDisc) return false;
       if (trendF === 'yes' && !p.is_trending) return false;
       if (trendF === 'no' && p.is_trending) return false;
+      const hasImg = productHasImage(p);
+      if (imgF === 'without' && hasImg) return false;
+      if (imgF === 'with' && !hasImg) return false;
       return true;
     });
-  }, [products, activeSection, search, catF, typeF, sizeF, stockF, discF, trendF]);
+  }, [products, activeSection, search, catF, typeF, sizeF, stockF, discF, trendF, imgF]);
 
   const toggleSelect = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -341,7 +387,7 @@ export default function ProductsPage({
             className="w-full rounded-xl border border-slate-200 pr-9 pl-3 py-2 font-arabic text-sm"
           />
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
           <select
             value={catF}
             onChange={(e) => setCatF(e.target.value)}
@@ -411,6 +457,31 @@ export default function ProductsPage({
             <option value="all">TRENDING: الكل</option>
             <option value="yes">مثبت</option>
             <option value="no">غير مثبت</option>
+          </select>
+
+          <select
+            value={imgF}
+            onChange={(e) => {
+              const next = e.target.value as 'all' | 'with' | 'without';
+              setImgF(next);
+              if (next !== 'without' && filterParam === 'no-image') {
+                const params = new URLSearchParams(searchParams);
+                params.delete('filter');
+                setSearchParams(params, { replace: true });
+              }
+            }}
+            aria-label="تصفية حسب الصورة"
+            className={`rounded-xl border px-2.5 py-1.5 font-arabic text-xs ${
+              imgF === 'without'
+                ? 'border-red-300 bg-red-50 text-[#E03A3E] font-bold'
+                : 'border-slate-200'
+            }`}
+          >
+            <option value="all">كل الصور</option>
+            <option value="without">
+              بدون صورة ({noImageCountsBySection[activeSection]})
+            </option>
+            <option value="with">بصورة</option>
           </select>
         </div>
       </div>
@@ -596,15 +667,35 @@ export default function ProductsPage({
                     onChange={() => toggleSelect(p.id)}
                     className="mt-1 h-4 w-4 accent-[#00AEEF]"
                   />
-                  <div className="h-14 w-14 rounded-xl bg-slate-200 overflow-hidden shrink-0">
-                    {p.images?.[0] && (
-                      <img src={p.images[0]} alt="" className="h-full w-full object-cover" />
-                    )}
-                  </div>
+                  {p.section === 'puzzle' ? (
+                    <div className="w-14 shrink-0 flex items-center justify-center overflow-visible">
+                      <HexImage
+                        src={productHasImage(p) ? p.images[0] : ''}
+                        alt={p.name}
+                        size={52}
+                        hoverScale={false}
+                      />
+                    </div>
+                  ) : (
+                    <div className="h-14 w-14 rounded-xl bg-slate-100 overflow-hidden shrink-0 flex items-center justify-center">
+                      {productHasImage(p) ? (
+                        <img src={p.images[0]} alt="" className="h-full w-full object-cover" />
+                      ) : (
+                        <ImageIcon className="h-5 w-5 text-slate-400" />
+                      )}
+                    </div>
+                  )}
                   <div className="min-w-0 flex-1">
-                    <p dir="ltr" className="font-latin text-xs text-[#00A3E0] truncate text-right">
-                      {p.name}
-                    </p>
+                    <div className="flex items-center justify-between gap-1.5">
+                      {!productHasImage(p) && (
+                        <span className="shrink-0 inline-flex items-center rounded-full bg-red-50 border border-red-200 px-2 py-0.5 font-arabic text-[10px] font-bold text-[#E03A3E]">
+                          بدون صورة
+                        </span>
+                      )}
+                      <p dir="ltr" className="font-latin text-xs text-[#00A3E0] truncate text-right flex-1">
+                        {p.name}
+                      </p>
+                    </div>
                     <p dir="ltr" className="font-latin text-sm text-slate-900 text-right tabular-nums">
                       {p.price} {currency}{' '}
                       {p.old_price && p.old_price > p.price && (

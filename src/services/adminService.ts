@@ -203,22 +203,149 @@ export async function deleteSiteImageByPath(path: string): Promise<void> {
   if (error) throw new Error(error.message);
 }
 
-export async function getSignedCustomDesignUrls(paths: string[]): Promise<string[]> {
-  if (paths.length === 0) return [];
-  const results: string[] = [];
-  for (const path of paths) {
-    if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:')) {
-      results.push(path);
+const SIGNED_URL_TTL_SECONDS = 3600;
+const signedCustomDesignCache = new Map<
+  string,
+  { signedUrl: string; expiresAt: number }
+>();
+
+export function normalizeCustomDesignPath(entry: string): string {
+  const trimmed = (entry || '').trim();
+  if (!trimmed || trimmed.startsWith('blob:') || trimmed.startsWith('data:')) {
+    return '';
+  }
+
+  const marker = '/custom-designs/';
+  const markerIdx = trimmed.indexOf(marker);
+  if (markerIdx !== -1) {
+    let after = trimmed.slice(markerIdx + marker.length);
+    const qIdx = after.indexOf('?');
+    if (qIdx !== -1) after = after.slice(0, qIdx);
+    const hIdx = after.indexOf('#');
+    if (hIdx !== -1) after = after.slice(0, hIdx);
+    try {
+      after = decodeURIComponent(after);
+    } catch {
+      // keep raw segment if malformed percent encoding
+    }
+    return after.replace(/^\/+/, '');
+  }
+
+  // If still an unknown external URL that doesn't target /custom-designs/, skip signing
+  if (/^https?:\/\//i.test(trimmed)) {
+    return '';
+  }
+
+  return trimmed.replace(/^\/+/, '');
+}
+
+export interface SignedDesignUrlBatchResult {
+  urlMap: Record<string, string>;
+  errors: Record<string, string>;
+  batchError?: string;
+}
+
+export async function getSignedCustomDesignUrlMap(
+  rawEntries: string[],
+  options?: { forceRefresh?: boolean }
+): Promise<SignedDesignUrlBatchResult> {
+  const forceRefresh = Boolean(options?.forceRefresh);
+  const urlMap: Record<string, string> = {};
+  const errors: Record<string, string> = {};
+
+  if (!rawEntries || rawEntries.length === 0) {
+    return { urlMap, errors };
+  }
+
+  const normalizedPairs = rawEntries.map((raw) => ({
+    raw,
+    path: normalizeCustomDesignPath(raw),
+  }));
+
+  const now = Date.now();
+  const pathsToSignSet = new Set<string>();
+
+  for (const { raw, path } of normalizedPairs) {
+    if (!path) {
+      if (raw && /^https?:\/\//i.test(raw)) {
+        urlMap[raw] = raw;
+      } else if (raw) {
+        errors[raw] = 'مسار الصورة غير صالح';
+      }
       continue;
     }
-    const { data, error } = await supabase.storage
-      .from('custom-designs')
-      .createSignedUrl(path, 3600);
-    if (!error && data?.signedUrl) {
-      results.push(data.signedUrl);
+
+    const cached = !forceRefresh ? signedCustomDesignCache.get(path) : undefined;
+    if (cached && cached.expiresAt > now + 60_000) {
+      urlMap[path] = cached.signedUrl;
+      urlMap[raw] = cached.signedUrl;
+    } else {
+      pathsToSignSet.add(path);
     }
   }
-  return results;
+
+  const pathsToSign = Array.from(pathsToSignSet);
+  if (pathsToSign.length === 0) {
+    return { urlMap, errors };
+  }
+
+  if (!supabase) {
+    return {
+      urlMap,
+      errors,
+      batchError: 'Supabase غير متصل',
+    };
+  }
+
+  const { data, error } = await supabase.storage
+    .from('custom-designs')
+    .createSignedUrls(pathsToSign, SIGNED_URL_TTL_SECONDS);
+
+  if (error) {
+    console.error('[admin createSignedUrls error]', error.message, error);
+    for (const p of pathsToSign) {
+      errors[p] = error.message;
+    }
+    return { urlMap, errors, batchError: error.message };
+  }
+
+  const expiresAt = Date.now() + SIGNED_URL_TTL_SECONDS * 1000;
+  const rows = data || [];
+
+  for (let i = 0; i < pathsToSign.length; i += 1) {
+    const reqPath = pathsToSign[i];
+    const row = rows[i] || rows.find((r) => r.path === reqPath);
+    if (row?.signedUrl && !row.error) {
+      signedCustomDesignCache.set(reqPath, {
+        signedUrl: row.signedUrl,
+        expiresAt,
+      });
+      urlMap[reqPath] = row.signedUrl;
+    } else {
+      const errText = row?.error || 'تعذر توقيع رابط الصورة';
+      console.error('[admin createSignedUrls item error]', reqPath, errText);
+      errors[reqPath] = errText;
+    }
+  }
+
+  for (const { raw, path } of normalizedPairs) {
+    if (path && urlMap[path]) {
+      urlMap[raw] = urlMap[path];
+    }
+    if (path && errors[path]) {
+      errors[raw] = errors[path];
+    }
+  }
+
+  return { urlMap, errors };
+}
+
+export async function getSignedCustomDesignUrls(
+  paths: string[],
+  forceRefresh = false
+): Promise<string[]> {
+  const { urlMap } = await getSignedCustomDesignUrlMap(paths, { forceRefresh });
+  return paths.map((p) => urlMap[p] || '').filter(Boolean);
 }
 
 export async function fetchAllAdminData() {

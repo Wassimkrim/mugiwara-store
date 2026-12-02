@@ -124,6 +124,7 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   puzzle_config: DEFAULT_PUZZLE_CONFIG,
   frame_sizes: ['20x30 cm', '30x40 cm', '40x60 cm', '50x70 cm'],
   font_scale: 1,
+  hide_products_without_image: true,
   interface_texts: {
     categories_title: 'Categories',
     products_title: 'Products',

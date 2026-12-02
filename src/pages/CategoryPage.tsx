@@ -13,7 +13,6 @@ import PromoStrip from '../components/PromoStrip';
 import ProductTypesRow from '../components/ProductTypesRow';
 import type { CroppedHexItem } from '../components/puzzle/CustomHexWhatsAppModal';
 import { useStore } from '../context/StoreContext';
-import { resolveCustomDesignShareUrl } from '../services/storeService';
 import {
   fetchCategorySubFilters,
   fetchSectionCategories,
@@ -34,7 +33,7 @@ import { isAbortError, stableHash } from '../lib/cache';
 import { useCategorySeo } from '../lib/seo';
 import { useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
 import { getOrderedSectionTypes, productMatchesTypeFilter } from '../lib/variants';
-import { optimizeStorageUrl } from '../lib/media';
+import { optimizeStorageUrl, productHasImage, shouldHideProductsWithoutImage } from '../lib/media';
 import { prefetchCategorySlug, scheduleIdleTask } from '../lib/prefetch';
 import { useDelayedFlag } from '../lib/useDelayedFlag';
 import type {
@@ -196,15 +195,14 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   }, []);
 
   const handleCropComplete = useCallback(
-    async ({ custom_path, previewUrl }: { custom_path: string; previewUrl: string }) => {
-      const shareUrl = await resolveCustomDesignShareUrl(custom_path).catch(() => custom_path);
+    ({ custom_path, previewUrl }: { custom_path: string; previewUrl: string }) => {
       setCustomHexItems((prev) => [
         ...prev,
         {
           id: `hex-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
           custom_path,
           previewUrl,
-          shareUrl,
+          shareUrl: custom_path,
         },
       ]);
       setCustomHexModalOpen(true);
@@ -509,6 +507,8 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
     return getOrderedSectionTypes(sectionProductTypes, sectionMode);
   }, [sectionProductTypes, sectionMode]);
 
+  const hideNoImage = shouldHideProductsWithoutImage(settings);
+
   const filteredProducts = useMemo(() => {
     if (!targetSection) return [];
     const guarded = guardSectionProducts(
@@ -517,20 +517,22 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
       !sectionMode ? activeCategory?.id : undefined
     );
     return guarded.filter((p) => {
+      if (hideNoImage && !productHasImage(p)) return false;
       if (selectedSubFilterId && p.sub_filter_id !== selectedSubFilterId) return false;
       if (selectedTypeId && !productMatchesTypeFilter(p, selectedTypeId)) return false;
       return true;
     });
-  }, [rawProducts, targetSection, sectionMode, activeCategory?.id, selectedSubFilterId, selectedTypeId]);
+  }, [rawProducts, targetSection, sectionMode, activeCategory?.id, selectedSubFilterId, selectedTypeId, hideNoImage]);
 
   const guardedTrendingProducts = useMemo(() => {
     if (!targetSection) return [];
-    return guardSectionProducts(
+    const list = guardSectionProducts(
       trendingProducts,
       targetSection,
       !sectionMode ? activeCategory?.id : undefined
     );
-  }, [trendingProducts, targetSection, sectionMode, activeCategory?.id]);
+    return hideNoImage ? list.filter((p) => productHasImage(p)) : list;
+  }, [trendingProducts, targetSection, sectionMode, activeCategory?.id, hideNoImage]);
 
   const sectionHeading = sectionMode
     ? sectionMode === 'poster'
@@ -828,6 +830,14 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
                 index={targetSection === 'puzzle' ? index + 1 : index}
               />
             ))}
+          </div>
+        )}
+
+        {!pageLoading && targetSection === 'puzzle' && filteredProducts.length === 0 && (
+          <div className="mt-3 rounded-2xl bg-white/85 p-6 text-center">
+            <p className="font-arabic text-sm sm:text-base text-slate-600">
+              لا توجد منتجات في هذا الصنف حالياً
+            </p>
           </div>
         )}
 

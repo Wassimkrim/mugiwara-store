@@ -5,7 +5,7 @@ import { X, Plus, Minus, Trash2, ShoppingBag, Pencil } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useStore } from '../context/StoreContext';
 import { DEFAULT_PUZZLE_CONFIG } from '../data/demoData';
-import { resolveCustomDesignShareUrl } from '../services/storeService';
+import { getDesignPreviewUrl } from '../services/designUpload';
 import { fetchProductsByIds } from '../services/products';
 import type { Product } from '../types/store';
 import PuzzleMiniPreview from './puzzle/PuzzleMiniPreview';
@@ -68,25 +68,16 @@ export default function CartDrawer() {
 
   useEffect(() => {
     if (!customPathsKey || !isCartOpen) return;
-    let active = true;
-    const paths = customPathsKey.split('|').filter(Boolean);
-    Promise.all(
-      paths.map(async (p) => {
-        if (customUrls[p]) return [p, customUrls[p]] as const;
-        const url = await resolveCustomDesignShareUrl(p);
-        return [p, url] as const;
-      })
-    ).then((pairs) => {
-      if (!active) return;
-      setCustomUrls((prev) => {
-        const next = { ...prev };
-        for (const [p, u] of pairs) next[p] = u;
-        return next;
-      });
-    });
-    return () => {
-      active = false;
-    };
+    const paths = customPathsKey.split('|').filter((p) => p && !customUrls[p]);
+    if (paths.length === 0) return;
+    const updates: Record<string, string> = {};
+    for (const p of paths) {
+      const url = getDesignPreviewUrl(p);
+      if (url) updates[p] = url;
+    }
+    if (Object.keys(updates).length > 0) {
+      setCustomUrls((prev) => ({ ...prev, ...updates }));
+    }
   }, [customPathsKey, isCartOpen, customUrls]);
 
   const getPuzzleComputed = (item: (typeof items)[number]) => {

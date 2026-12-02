@@ -22,6 +22,7 @@ import {
   Ruler,
   Settings,
   ShoppingBag,
+  Sparkles,
   Tag,
   Truck,
   X,
@@ -62,6 +63,7 @@ import TrendingPage from './pages/TrendingPage';
 import DiscountsPage from './pages/DiscountsPage';
 import CouponsPage from './pages/CouponsPage';
 import OrdersPage from './pages/OrdersPage';
+import CustomOrdersPage from './pages/CustomOrdersPage';
 import DeliveryPage from './pages/DeliveryPage';
 import CommunesPage from './pages/CommunesPage';
 import AppearancePage from './pages/AppearancePage';
@@ -108,6 +110,7 @@ const NAV_GROUPS: NavGroup[] = [
     title: 'التوصيل والطلبات',
     items: [
       { path: '/admin/orders', label: 'الطلبات', icon: ShoppingBag },
+      { path: '/admin/custom-orders', label: 'الطلبات المخصصة', icon: Sparkles },
       { path: '/admin/delivery', label: 'التوصيل ومكاتب ZR', icon: Truck },
       { path: '/admin/communes', label: 'البلديات', icon: MapPin },
     ],
@@ -268,6 +271,9 @@ function AdminShellInner() {
   }
 
   const newOrdersCount = data.orders.filter((o) => o.status === 'new').length;
+  const newCustomOrdersCount = data.orders.filter(
+    (o) => o.status === 'new' && o.is_custom
+  ).length;
 
   const renderSidebarContent = () => (
     <div className="space-y-4 p-3">
@@ -301,6 +307,11 @@ function AdminShellInner() {
                 {item.path === '/admin/orders' && newOrdersCount > 0 && (
                   <span className={`rounded-full px-1.5 py-0.5 font-latin text-[10px] ${active ? 'bg-white text-[#00AEEF]' : 'bg-[#E03A3E] text-white'}`}>
                     {newOrdersCount}
+                  </span>
+                )}
+                {item.path === '/admin/custom-orders' && newCustomOrdersCount > 0 && (
+                  <span className={`rounded-full px-1.5 py-0.5 font-latin text-[10px] ${active ? 'bg-white text-[#00AEEF]' : 'bg-purple-600 text-white'}`}>
+                    {newCustomOrdersCount}
                   </span>
                 )}
               </button>
@@ -394,6 +405,7 @@ function AdminShellInner() {
                       setSelectedOrder(o);
                       navigate('/admin/orders');
                     }}
+                    onOpenNoImageProducts={() => navigate('/admin/products?filter=no-image')}
                   />
                 }
               />
@@ -517,6 +529,20 @@ function AdminShellInner() {
                     products={data.products}
                     productTypes={data.productTypes}
                     deliveryRates={data.deliveryRates}
+                    settings={settings}
+                    selectedOrder={selectedOrder}
+                    onSelectOrder={setSelectedOrder}
+                    onRefresh={refreshAll}
+                  />
+                }
+              />
+              <Route
+                path="custom-orders"
+                element={
+                  <CustomOrdersPage
+                    orders={data.orders}
+                    products={data.products}
+                    productTypes={data.productTypes}
                     settings={settings}
                     selectedOrder={selectedOrder}
                     onSelectOrder={setSelectedOrder}

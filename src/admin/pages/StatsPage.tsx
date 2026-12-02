@@ -7,7 +7,10 @@ import {
   Eye,
   Tag,
   MapPin,
+  Sparkles,
+  ImageOff,
 } from 'lucide-react';
+import { productHasImage } from '../../lib/media';
 import { fetchAdminProductStats, type ProductStatRow } from '../../services/products';
 import {
   ORDER_STATUS_AR,
@@ -23,6 +26,7 @@ interface StatsPageProps {
   coupons: Coupon[];
   settings: StoreSettings;
   onSelectOrder: (order: Order) => void;
+  onOpenNoImageProducts?: () => void;
 }
 
 export default function StatsPage({
@@ -31,6 +35,7 @@ export default function StatsPage({
   coupons,
   settings,
   onSelectOrder,
+  onOpenNoImageProducts,
 }: StatsPageProps) {
   const [productStats, setProductStats] = useState<ProductStatRow[]>([]);
   const currency = settings.currency_label || 'DA';
@@ -41,6 +46,11 @@ export default function StatsPage({
       .catch(() => setProductStats([]));
   }, []);
 
+  const noImageCount = useMemo(
+    () => products.filter((p) => !productHasImage(p)).length,
+    [products]
+  );
+
   const kpis = useMemo(() => {
     const now = Date.now();
     const dayMs = 24 * 60 * 60 * 1000;
@@ -48,6 +58,7 @@ export default function StatsPage({
     const weekOrders = orders.filter((o) => now - new Date(o.created_at).getTime() <= 7 * dayMs);
     const monthOrders = orders.filter((o) => now - new Date(o.created_at).getTime() <= 30 * dayMs);
     const pending = orders.filter((o) => o.status === 'new').length;
+    const newCustomCount = orders.filter((o) => o.is_custom && o.status === 'new').length;
     const validOrders = orders.filter((o) => o.status !== 'cancelled' && o.status !== 'returned');
     const revenueMonth = monthOrders
       .filter((o) => o.status !== 'cancelled' && o.status !== 'returned')
@@ -59,6 +70,7 @@ export default function StatsPage({
       weekCount: weekOrders.length,
       monthCount: monthOrders.length,
       pending,
+      newCustomCount,
       revenueMonth,
       totalRevenue,
     };
@@ -131,7 +143,7 @@ export default function StatsPage({
 
   return (
     <div dir="rtl" className="space-y-6">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
         <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between text-[#00AEEF]">
             <span className="font-arabic text-xs text-slate-500">طلبات اليوم / الأسبوع / الشهر</span>
@@ -150,6 +162,26 @@ export default function StatsPage({
           </div>
           <p className="mt-2 font-latin text-2xl text-[#E03A3E] tabular-nums">{kpis.pending}</p>
         </div>
+
+        <div className="rounded-2xl bg-white p-4 border border-purple-200 shadow-xs">
+          <div className="flex items-center justify-between text-purple-600">
+            <span className="font-arabic text-xs text-slate-500">طلبات مخصصة جديدة</span>
+            <Sparkles className="h-5 w-5" />
+          </div>
+          <p className="mt-2 font-latin text-2xl text-purple-700 tabular-nums">{kpis.newCustomCount}</p>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenNoImageProducts}
+          className="text-right rounded-2xl bg-white p-4 border border-red-200 shadow-xs hover:border-[#E03A3E] hover:shadow-sm transition cursor-pointer"
+        >
+          <div className="flex items-center justify-between text-[#E03A3E]">
+            <span className="font-arabic text-xs text-slate-500">منتجات بلا صورة</span>
+            <ImageOff className="h-5 w-5" />
+          </div>
+          <p className="mt-2 font-latin text-2xl text-[#E03A3E] tabular-nums">{noImageCount}</p>
+        </button>
 
         <div className="rounded-2xl bg-white p-4 border border-slate-200 shadow-xs">
           <div className="flex items-center justify-between text-[#2DBE3C]">

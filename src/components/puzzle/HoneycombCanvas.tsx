@@ -196,8 +196,17 @@ export default function HoneycombCanvas({
             transition: dragState || isPanning ? 'none' : 'transform 160ms ease-out',
           }}
         >
-          <svg ref={svgRef} viewBox={`0 0 ${layout.width} ${layout.height}`} className="w-full h-auto block">
+          <svg
+            ref={svgRef}
+            viewBox={`0 0 ${layout.width} ${layout.height}`}
+            style={{ aspectRatio: `${layout.width} / ${layout.height}`, overflow: 'visible' }}
+            className="w-full h-auto block overflow-visible"
+          >
             <defs>
+              <radialGradient id="hex-empty-inner-shadow" cx="50%" cy="50%" r="65%">
+                <stop offset="55%" stopColor="#E6F5FC" />
+                <stop offset="100%" stopColor="#D3ECFA" />
+              </radialGradient>
               {layout.slots.map((slot) => (
                 <clipPath key={slot.slot} id={`builder-hex-clip-${slot.slot}`}>
                   <polygon points={slot.points} />
@@ -205,87 +214,102 @@ export default function HoneycombCanvas({
               ))}
             </defs>
 
-            {layout.slots.map((slot) => {
-              const cell = cellMap.get(slot.slot);
-              const isSelectedEmpty = !cell && selectedSlot === slot.slot;
-              const isNextTarget = !cell && targetSlot === slot.slot;
-              const isPopoverTarget = popoverSlot === slot.slot;
-              const isMovingSource = movingFromSlot === slot.slot;
-              const isDragHover = dragState?.active && dragState.hoverSlot === slot.slot;
+            {/* Single <g> with ONE drop-shadow filter for all 53 hexagons */}
+            <g style={{ filter: 'drop-shadow(0 2px 3px rgba(0, 90, 140, 0.35))' }}>
+              {layout.slots.map((slot) => {
+                const cell = cellMap.get(slot.slot);
+                const isSelectedEmpty = !cell && selectedSlot === slot.slot;
+                const isNextTarget = !cell && targetSlot === slot.slot;
+                const isPopoverTarget = popoverSlot === slot.slot;
+                const isMovingSource = movingFromSlot === slot.slot;
+                const isDragHover = dragState?.active && dragState.hoverSlot === slot.slot;
 
-              let imgSrc = '';
-              let isCustom = false;
-              if (cell) {
-                if ('product_id' in cell) imgSrc = productImgMap.get(cell.product_id) || '';
-                else if ('custom_path' in cell) {
-                  isCustom = true;
-                  imgSrc = customUrls[cell.custom_path] || '';
+                let imgSrc = '';
+                let isCustom = false;
+                if (cell) {
+                  if ('product_id' in cell) imgSrc = productImgMap.get(cell.product_id) || '';
+                  else if ('custom_path' in cell) {
+                    isCustom = true;
+                    imgSrc = customUrls[cell.custom_path] || '';
+                  }
                 }
-              }
 
-              const activeHighlight = isDragHover || isPopoverTarget || isMovingSource || isSelectedEmpty;
-              const strokeColor = activeHighlight || cell ? (isNextTarget && !cell ? '#44C6F6' : '#00AEEF') : isNextTarget ? '#44C6F6' : '#8ED8F8';
-              const strokeWidth = activeHighlight ? 3.2 : isNextTarget ? 2.4 : cell ? 2 : 1.4;
+                const activeHighlight =
+                  isDragHover || isPopoverTarget || isMovingSource || isSelectedEmpty;
 
-              return (
-                <g
-                  key={slot.slot}
-                  data-slot={slot.slot}
-                  data-filled={cell ? 'true' : 'false'}
-                  onPointerDown={(e) => handleHexPointerDown(e, slot.slot, cell, imgSrc)}
-                  onClick={() => handleSlotClick(slot.slot, cell)}
-                  className="cursor-pointer"
-                >
-                  <polygon
-                    points={slot.points}
-                    fill={isDragHover ? '#C8EAF9' : !cell && isNextTarget ? '#E5F6FE' : '#FFFFFF'}
-                    stroke={strokeColor}
-                    strokeWidth={strokeWidth}
-                    strokeDasharray={!cell && isNextTarget && !isSelectedEmpty ? '5 3' : undefined}
-                  />
+                return (
+                  <g
+                    key={slot.slot}
+                    data-slot={slot.slot}
+                    data-filled={cell ? 'true' : 'false'}
+                    onPointerDown={(e) => handleHexPointerDown(e, slot.slot, cell, imgSrc)}
+                    onClick={() => handleSlotClick(slot.slot, cell)}
+                    className="cursor-pointer"
+                    style={
+                      activeHighlight
+                        ? {
+                            filter:
+                              'drop-shadow(0 0 4px rgba(0, 174, 239, 0.9)) drop-shadow(0 0 12px rgba(0, 174, 239, 0.6))',
+                          }
+                        : undefined
+                    }
+                  >
+                    <polygon
+                      points={slot.points}
+                      fill={
+                        cell
+                          ? '#FFFFFF'
+                          : isDragHover
+                            ? '#CFEBFB'
+                            : isNextTarget
+                              ? '#DCF2FC'
+                              : 'url(#hex-empty-inner-shadow)'
+                      }
+                    />
 
-                  {cell ? (
-                    <m.g
-                      key={'product_id' in cell ? `${slot.slot}-${cell.product_id}` : `${slot.slot}-${cell.custom_path}`}
-                      initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
-                      animate={{ opacity: isMovingSource ? 0.65 : 1, scale: 1 }}
-                      transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                      style={{ transformOrigin: `${slot.cx}px ${slot.cy}px` }}
-                    >
-                      {imgSrc ? (
-                        <image
-                          href={imgSrc}
-                          x={slot.cx - layout.hexWidth / 2}
-                          y={slot.cy - layout.radius}
-                          width={layout.hexWidth}
-                          height={layout.hexHeight}
-                          preserveAspectRatio="xMidYMid slice"
-                          clipPath={`url(#builder-hex-clip-${slot.slot})`}
-                        />
-                      ) : (
-                        <text x={slot.cx} y={slot.cy + 4} textAnchor="middle" fontSize="11" fontWeight="800" fill="#1B5870">
-                          {isCustom ? 'CUSTOM' : slot.slot + 1}
-                        </text>
-                      )}
-                      {isCustom && (
-                        <g pointerEvents="none">
-                          <rect x={slot.cx - 21} y={slot.cy + layout.radius * 0.34} width={42} height={13} rx={6.5} fill="#00AEEF" />
-                          <text x={slot.cx} y={slot.cy + layout.radius * 0.34 + 9.5} textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#FFFFFF">
-                            CUSTOM
+                    {cell ? (
+                      <m.g
+                        key={'product_id' in cell ? `${slot.slot}-${cell.product_id}` : `${slot.slot}-${cell.custom_path}`}
+                        initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.72 }}
+                        animate={{ opacity: isMovingSource ? 0.65 : 1, scale: 1 }}
+                        transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                        style={{ transformOrigin: `${slot.cx}px ${slot.cy}px` }}
+                      >
+                        {imgSrc ? (
+                          <image
+                            href={imgSrc}
+                            x={slot.cx - layout.hexWidth / 2}
+                            y={slot.cy - layout.radius}
+                            width={layout.hexWidth}
+                            height={layout.hexHeight}
+                            preserveAspectRatio="xMidYMid slice"
+                            clipPath={`url(#builder-hex-clip-${slot.slot})`}
+                          />
+                        ) : (
+                          <text x={slot.cx} y={slot.cy + 4} textAnchor="middle" fontSize="11" fontWeight="800" fill="#1B5870">
+                            {isCustom ? 'CUSTOM' : slot.slot + 1}
                           </text>
-                        </g>
-                      )}
-                    </m.g>
-                  ) : (
-                    isNextTarget && (
-                      <text x={slot.cx} y={slot.cy + 5} textAnchor="middle" fontSize="15" fontWeight="800" fill="#00AEEF" pointerEvents="none">
-                        +
-                      </text>
-                    )
-                  )}
-                </g>
-              );
-            })}
+                        )}
+                        {isCustom && (
+                          <g pointerEvents="none">
+                            <rect x={slot.cx - 21} y={slot.cy + layout.radius * 0.34} width={42} height={13} rx={6.5} fill="#00AEEF" />
+                            <text x={slot.cx} y={slot.cy + layout.radius * 0.34 + 9.5} textAnchor="middle" fontSize="7.5" fontWeight="800" fill="#FFFFFF">
+                              CUSTOM
+                            </text>
+                          </g>
+                        )}
+                      </m.g>
+                    ) : (
+                      isNextTarget && (
+                        <text x={slot.cx} y={slot.cy + 5} textAnchor="middle" fontSize="15" fontWeight="800" fill="#00AEEF" pointerEvents="none">
+                          +
+                        </text>
+                      )
+                    )}
+                  </g>
+                );
+              })}
+            </g>
           </svg>
         </div>
 

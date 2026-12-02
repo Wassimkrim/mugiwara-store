@@ -214,7 +214,7 @@ export default function CustomHexWhatsAppModal({
                 <input
                   ref={addMoreRef}
                   type="file"
-                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+                  accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,image/heic,image/heif,.heic,.heif,.bmp,.avif,.gif,.webp,.png,.jpg,.jpeg"
                   multiple
                   onChange={handleMoreFiles}
                   className="hidden"

@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Copy, ExternalLink, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, Copy, ExternalLink, Save, Trash2, X } from 'lucide-react';
 import ImageUploader from '../components/ImageUploader';
 import NumberInput from '../components/NumberInput';
 import ProductSizesEditor, { makeSizeDraft, type SizeDraft } from '../components/ProductSizesEditor';
@@ -328,9 +328,16 @@ export default function ProductFormModal({
         delete payload.id;
         payload.name = `${form.name} (نسخة)`;
       }
+      const cleanImages = (form.images || []).map((u) => u?.trim()).filter(Boolean);
+      const isMissingImageWhileActive = form.active !== false && cleanImages.length === 0;
+
       await upsertProduct(payload);
       await onSaved();
-      showToast('success', asDuplicate ? 'تم نسخ المنتج بنجاح' : 'تم حفظ المنتج بنجاح');
+      if (isMissingImageWhileActive) {
+        showToast('warning', 'هذا المنتج بلا صورة ولن يظهر للزبائن');
+      } else {
+        showToast('success', asDuplicate ? 'تم نسخ المنتج بنجاح' : 'تم حفظ المنتج بنجاح');
+      }
       onClose();
     } catch (e) {
       showToast('error', e instanceof Error ? e.message : 'تعذر حفظ المنتج');
@@ -512,6 +519,13 @@ export default function ProductFormModal({
                   تثبيت في TRENDING
                 </label>
               </div>
+
+              {form.active !== false && !(form.images || []).some((u) => u?.trim()) && (
+                <div className="flex items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 font-arabic text-xs text-amber-800">
+                  <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" />
+                  <span>هذا المنتج بلا صورة ولن يظهر للزبائن</span>
+                </div>
+              )}
             </div>
           )}
 

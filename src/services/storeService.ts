@@ -29,7 +29,6 @@ import type {
   WilayaDeliveryMode,
   ZrOffice,
 } from '../types/store';
-import { convertImageToWebP } from '../utils/imageWebp';
 
 export interface StorefrontSnapshot {
   settings: StoreSettings;
@@ -289,6 +288,11 @@ function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSetti
       case 'font_scale':
         if (typeof val === 'number' && val >= 0.75 && val <= 1.5) {
           merged.font_scale = val;
+        }
+        break;
+      case 'hide_products_without_image':
+        if (typeof val === 'boolean') {
+          merged.hide_products_without_image = val;
         }
         break;
       case 'frame_sizes':
@@ -616,6 +620,12 @@ export async function checkCouponRpc(
 
 export function mapOrderRpcError(rawMessage: string): string {
   const lower = rawMessage.toLowerCase();
+  if (lower.includes('design_not_found')) {
+    return 'لم يتم العثور على الصورة، أعد رفعها';
+  }
+  if (lower.includes('invalid_design')) {
+    return 'ملف الصورة غير صالح';
+  }
   if (lower.includes('invalid_size')) {
     return 'المقاس غير متوفر';
   }
@@ -671,6 +681,7 @@ export async function submitOrderRpc(
 
   const { data, error } = await supabase.rpc('create_order', { p: payload });
   if (error) {
+    console.error('[create_order RPC error]', error.message, error);
     throw new Error(mapOrderRpcError(error.message || 'unknown_error'));
   }
 
@@ -684,62 +695,23 @@ export async function submitOrderRpc(
 }
 
 export async function uploadCustomDesignFile(file: File): Promise<string> {
-  const webpFile = await convertImageToWebP(file, 1600, 0.88);
-  if (!isSupabaseConfigured || !supabase) {
-    return URL.createObjectURL(webpFile);
-  }
-
-  const ext = 'webp';
-  const filePath = `orders/${Date.now()}-${Math.random().toString(36).slice(2, 10)}.${ext}`;
-  const { error } = await supabase.storage
-    .from('custom-designs')
-    .upload(filePath, webpFile, {
-      contentType: 'image/webp',
-      upsert: false,
-    });
-
-  if (error) {
-    throw new Error('تعذر رفع التصميم، يرجى التأكد من حجم ونوع الصورة.');
-  }
-
-  return filePath;
+  const { uploadCustomDesign } = await import('./designUpload');
+  const { path } = await uploadCustomDesign({ file, folder: 'custom' });
+  return path;
 }
 
 export async function uploadPuzzleCustomImage(webpFile: File): Promise<string> {
-  const rand = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
-  const filePath = `puzzle/${rand}.webp`;
-
-  if (!isSupabaseConfigured || !supabase) {
-    return filePath;
-  }
-
-  const { error } = await supabase.storage
-    .from('custom-designs')
-    .upload(filePath, webpFile, {
-      contentType: 'image/webp',
-      upsert: false,
-    });
-
-  if (error) {
-    throw new Error('تعذر رفع الصورة المخصصة، يرجى المحاولة مرة أخرى.');
-  }
-
-  return filePath;
+  const { uploadCustomDesign } = await import('./designUpload');
+  const { path } = await uploadCustomDesign({
+    preConvertedBlob: webpFile,
+    folder: 'puzzle',
+  });
+  return path;
 }
 
 export async function resolveCustomDesignShareUrl(path: string): Promise<string> {
-  if (!path || path.startsWith('http://') || path.startsWith('https://') || path.startsWith('blob:')) {
-    return path;
-  }
-  if (!isSupabaseConfigured || !supabase) return path;
-
-  const { data: signedData, error: signedError } = await supabase.storage
-    .from('custom-designs')
-    .createSignedUrl(path, 60 * 60 * 24 * 7);
-  if (!signedError && signedData?.signedUrl) {
-    return signedData.signedUrl;
-  }
-
-  const { data: pubData } = supabase.storage.from('custom-designs').getPublicUrl(path);
-  return pubData?.publicUrl || path;
+  if (!path) return '';
+  if (path.startsWith('blob:') || path.startsWith('data:')) return path;
+  const { getDesignPreviewUrl } = await import('./designUpload');
+  return getDesignPreviewUrl(path) || '';
 }

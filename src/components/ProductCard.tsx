@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { m } from 'motion/react';
@@ -14,15 +14,13 @@ import {
   getOptionPrimaryImage,
 } from '../lib/variants';
 import { getCachedSectionProductTypes } from '../services/products';
+import HexImage from './puzzle/HexImage';
 
 interface ProductCardProps {
   product: Product;
   productTypes?: ProductType[];
   index?: number;
 }
-
-const HEXAGON_CLIP_PATH =
-  'polygon(50% 2%, 93.3% 26%, 93.3% 74%, 50% 98%, 6.7% 74%, 6.7% 26%)';
 
 export function computeDiscountPercent(price: number, oldPrice: number | null): number {
   if (!oldPrice || oldPrice <= price) return 0;
@@ -37,6 +35,7 @@ export default function ProductCard({
   const { addToCart } = useCart();
   const { settings, cartIconRef } = useStore();
   const imgBoxRef = useRef<HTMLDivElement | null>(null);
+  const imgElRef = useRef<HTMLImageElement | null>(null);
   const [plusRotated, setPlusRotated] = useState(false);
   const [imgLoaded, setImgLoaded] = useState(false);
   const prefersReducedMotion = useAppReducedMotion();
@@ -45,6 +44,13 @@ export default function ProductCard({
   const currency = settings.currency_label || 'DA';
   const mainImage = optimizeStorageUrl(product.images?.[0] || '', { width: 500, quality: 78 });
   const resolvedTypes = productTypes ?? getCachedSectionProductTypes(product.section);
+
+  useEffect(() => {
+    const el = imgElRef.current;
+    if (el && el.complete) {
+      setImgLoaded(true);
+    }
+  }, [mainImage]);
 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -91,7 +97,7 @@ export default function ProductCard({
   const cardHoverClass = isPoster
     ? 'rounded-[16px] bg-white p-[5px] sm:p-2 border border-white shadow-[0_2px_10px_rgba(27,88,112,0.08)] hover:shadow-[0_12px_28px_rgba(27,88,112,0.26)] hover:border-[#1B5870]/40 transition-all'
     : isPuzzle
-    ? 'rounded-[16px] bg-white p-[5px] sm:p-2 border border-white shadow-[0_2px_10px_rgba(45,190,60,0.08)] hover:shadow-[0_12px_26px_rgba(45,190,60,0.25)] hover:border-[#2DBE3C]/45 transition-all'
+    ? 'rounded-[16px] bg-white p-[5px] sm:p-2 border border-white overflow-visible shadow-[0_2px_10px_rgba(45,190,60,0.08)] hover:shadow-[0_12px_26px_rgba(45,190,60,0.25)] hover:border-[#2DBE3C]/45 transition-all'
     : 'rounded-[16px] bg-white p-[5px] sm:p-2 border border-white shadow-[0_2px_10px_rgba(0,110,160,0.08)] hover:shadow-[0_12px_26px_rgba(0,174,239,0.26)] hover:border-[#00AEEF]/45 transition-all';
 
   const imageHoverClass = isPoster
@@ -113,64 +119,78 @@ export default function ProductCard({
       className="group"
     >
       <div className={cardHoverClass}>
-        {/* Square image container (Hexagon clip for puzzle section, #7A7A7A placeholder otherwise) */}
+        {/* Image container (big SVG hexagon at 82% width for puzzle, light gray square for others) */}
         <div
           ref={imgBoxRef}
-          className={`relative aspect-square w-full overflow-hidden rounded-[11px] ${
-            isPuzzle ? 'bg-[#EBF7FD] p-1.5 sm:p-2' : 'bg-[#7A7A7A]'
+          className={`relative w-full ${
+            isPuzzle
+              ? 'flex items-center justify-center overflow-visible py-3 sm:py-3.5'
+              : 'aspect-square overflow-hidden rounded-[11px] bg-[#E5E7EB]'
           }`}
         >
-          <Link
-            to={`/product/${product.id}`}
-            onMouseEnter={() => prefetchProduct(product.id)}
-            onTouchStart={() => prefetchProduct(product.id)}
-            className="block h-full w-full focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
-            style={
-              isPuzzle
-                ? { filter: 'drop-shadow(0 3px 8px rgba(0, 110, 160, 0.18))' }
-                : undefined
-            }
-          >
-            <div
-              className="h-full w-full overflow-hidden bg-[#7A7A7A]"
-              style={isPuzzle ? { clipPath: HEXAGON_CLIP_PATH } : undefined}
+          {isPuzzle ? (
+            <Link
+              to={`/product/${product.id}`}
+              onMouseEnter={() => prefetchProduct(product.id)}
+              onTouchStart={() => prefetchProduct(product.id)}
+              className="flex w-[82%] mx-auto items-center justify-center overflow-visible focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
             >
-              {mainImage ? (
-                <img
-                  src={mainImage}
-                  alt={product.name}
-                  width={500}
-                  height={500}
-                  loading={index < 4 ? 'eager' : 'lazy'}
-                  decoding="async"
-                  referrerPolicy="no-referrer"
-                  onLoad={() => setImgLoaded(true)}
-                  className={`${imageHoverClass} ${imgLoaded ? 'opacity-100' : 'opacity-0'}`}
-                />
-              ) : (
-                <div className="h-full w-full bg-[#7A7A7A]" aria-hidden="true" />
-              )}
-            </div>
-
-            {/* Out of stock overlay if needed */}
-            {!product.in_stock && (
-              <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
-                <span className="font-arabic text-xs text-white bg-black/70 px-2 py-0.5 rounded">
-                  نفذت الكمية
-                </span>
+              <HexImage
+                src={mainImage}
+                alt={product.name}
+                disabled={!product.in_stock}
+                className="w-full"
+              />
+            </Link>
+          ) : (
+            <Link
+              to={`/product/${product.id}`}
+              onMouseEnter={() => prefetchProduct(product.id)}
+              onTouchStart={() => prefetchProduct(product.id)}
+              className="block h-full w-full focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
+            >
+              <div className="h-full w-full overflow-hidden bg-[#E5E7EB]">
+                {mainImage ? (
+                  <img
+                    ref={imgElRef}
+                    src={mainImage}
+                    alt={product.name}
+                    width={500}
+                    height={500}
+                    loading={index < 4 ? 'eager' : 'lazy'}
+                    decoding="async"
+                    referrerPolicy="no-referrer"
+                    onLoad={() => setImgLoaded(true)}
+                    onError={() => setImgLoaded(true)}
+                    className={`${imageHoverClass} transition-opacity duration-200 ${
+                      imgLoaded ? 'opacity-100' : 'opacity-0'
+                    }`}
+                  />
+                ) : (
+                  <div className="h-full w-full bg-[#E5E7EB]" aria-hidden="true" />
+                )}
               </div>
-            )}
+            </Link>
+          )}
 
-            {/* Red rectangular discount badge top-right (hidden if no discount) */}
-            {discount > 0 && (
-              <span
-                className="absolute top-1.5 right-1.5 rounded-[5px] px-1.5 py-0.5 font-latin text-[10px] sm:text-[11px] leading-none text-white shadow-sm"
-                style={{ backgroundColor: 'var(--color-red-accent)' }}
-              >
-                -{discount}%
+          {/* Out of stock badge */}
+          {!product.in_stock && (
+            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+              <span className="font-arabic text-xs text-white bg-black/70 px-2.5 py-1 rounded-full shadow-sm">
+                نفذت الكمية
               </span>
-            )}
-          </Link>
+            </div>
+          )}
+
+          {/* Red rectangular discount badge top-right (hidden if no discount) */}
+          {discount > 0 && (
+            <span
+              className="pointer-events-none absolute top-1.5 right-1.5 rounded-[5px] px-1.5 py-0.5 font-latin text-[10px] sm:text-[11px] leading-none text-white shadow-sm"
+              style={{ backgroundColor: 'var(--color-red-accent)' }}
+            >
+              -{discount}%
+            </span>
+          )}
 
           {/* Black round "+" button bottom-right */}
           <button

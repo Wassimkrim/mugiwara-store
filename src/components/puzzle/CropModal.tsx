@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, Loader2, RotateCw, X, ZoomIn } from 'lucide-react';
-import { uploadPuzzleCustomImage } from '../../services/storeService';
+import { loadDecodedImage, uploadCustomDesign } from '../../services/designUpload';
 import { exportCroppedHexWebp } from './puzzleLayout';
 
 interface CropModalProps {
@@ -24,6 +24,7 @@ export default function CropModal({
   const [rotation, setRotation] = useState(0);
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const dragRef = useRef<{
@@ -37,21 +38,39 @@ export default function CropModal({
 
   useEffect(() => {
     if (!currentFile) return;
-    const objUrl = URL.createObjectURL(currentFile);
-    setImgUrl(objUrl);
+    let active = true;
+    let loadedUrl = '';
+
+    setImgUrl('');
     setZoom(1);
     setRotation(0);
     setOffset({ x: 0, y: 0 });
     setErrorMsg(null);
+    setProgress(0);
     setImgEl(null);
 
-    const img = new Image();
-    img.onload = () => setImgEl(img);
-    img.onerror = () => setErrorMsg('تعذر قراءة الصورة المختارة');
-    img.src = objUrl;
+    loadDecodedImage(currentFile)
+      .then(({ img, objectUrl }) => {
+        if (!active) {
+          URL.revokeObjectURL(objectUrl);
+          return;
+        }
+        loadedUrl = objectUrl;
+        setImgUrl(objectUrl);
+        setImgEl(img);
+      })
+      .catch((err) => {
+        if (!active) return;
+        setErrorMsg(
+          err instanceof Error ? err.message : 'تعذر قراءة الصورة المختارة'
+        );
+      });
 
     return () => {
-      URL.revokeObjectURL(objUrl);
+      active = false;
+      if (loadedUrl) {
+        URL.revokeObjectURL(loadedUrl);
+      }
     };
   }, [currentFile]);
 
@@ -95,6 +114,7 @@ export default function CropModal({
   const handleConfirm = async () => {
     if (!imgEl || uploading) return;
     setUploading(true);
+    setProgress(5);
     setErrorMsg(null);
 
     try {
@@ -106,10 +126,14 @@ export default function CropModal({
         rotation,
         effectiveScale,
       });
-      const customPath = await uploadPuzzleCustomImage(webpFile);
-      const previewUrl = URL.createObjectURL(webpFile);
 
-      onCompleteCell({ custom_path: customPath, previewUrl });
+      const { path, previewUrl } = await uploadCustomDesign({
+        preConvertedBlob: webpFile,
+        folder: 'puzzle',
+        onProgress: setProgress,
+      });
+
+      onCompleteCell({ custom_path: path, previewUrl });
 
       if (index + 1 < files.length) {
         setIndex((i) => i + 1);
@@ -118,7 +142,7 @@ export default function CropModal({
       }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'تعذر رفع الصورة، يرجى إعادة المحاولة.'
+        err instanceof Error ? err.message : 'فشل رفع الصورة، أعد المحاولة'
       );
     } finally {
       setUploading(false);
@@ -165,7 +189,7 @@ export default function CropModal({
             disabled={uploading}
             onClick={onCloseAll}
             aria-label="إغلاق"
-            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 hover:bg-white/30 cursor-pointer"
+            className="flex h-8 w-8 items-center justify-center rounded-full bg-white/20 hover:bg-white/30 cursor-pointer disabled:opacity-50"
           >
             <X className="h-4 w-4" />
           </button>
@@ -185,7 +209,7 @@ export default function CropModal({
             className="relative mx-auto overflow-hidden rounded-2xl bg-slate-900 touch-none select-none cursor-grab active:cursor-grabbing"
             style={{ width: PREVIEW_BOX, height: PREVIEW_BOX }}
           >
-            {imgUrl && imgEl && (
+            {imgUrl && imgEl ? (
               <img
                 src={imgUrl}
                 alt="معاينة القص"
@@ -202,7 +226,11 @@ export default function CropModal({
                   transformOrigin: 'center center',
                 }}
               />
-            )}
+            ) : !errorMsg ? (
+              <div className="flex h-full w-full items-center justify-center text-white/70">
+                <Loader2 className="h-7 w-7 animate-spin" />
+              </div>
+            ) : null}
 
             {/* Pointy-top hexagon mask */}
             <svg
@@ -259,6 +287,22 @@ export default function CropModal({
             </button>
           </div>
 
+          {/* Upload Progress Bar */}
+          {uploading && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[11px] font-arabic text-[#1B5870]">
+                <span>جاري رفع الصورة...</span>
+                <span dir="ltr" className="font-latin tabular-nums">{progress}%</span>
+              </div>
+              <div className="h-2 w-full overflow-hidden rounded-full bg-[#EBF7FD]">
+                <div
+                  className="h-full rounded-full bg-[#00AEEF] transition-all duration-150"
+                  style={{ width: `${progress}%` }}
+                />
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
             <p className="rounded-xl bg-red-50 border border-red-200 px-3 py-2 font-arabic text-xs text-red-600 text-center">
               {errorMsg}
@@ -271,7 +315,7 @@ export default function CropModal({
               type="button"
               disabled={uploading}
               onClick={handleSkipOrCancel}
-              className="flex-1 min-h-[44px] rounded-full border border-slate-200 bg-white font-arabic text-sm text-slate-700 hover:bg-slate-50 cursor-pointer"
+              className="flex-1 min-h-[44px] rounded-full border border-slate-200 bg-white font-arabic text-sm text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
             >
               إلغاء
             </button>
@@ -284,7 +328,7 @@ export default function CropModal({
               {uploading ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" />
-                  <span>جاري الرفع...</span>
+                  <span>جاري رفع الصور...</span>
                 </>
               ) : (
                 <>

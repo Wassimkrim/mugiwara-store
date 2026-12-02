@@ -1,8 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { ImagePlus, Plus, Search, Sparkles } from 'lucide-react';
-import { optimizeStorageUrl } from '../../lib/media';
+import { useStore } from '../../context/StoreContext';
+import {
+  optimizeStorageUrl,
+  productHasImage,
+  shouldHideProductsWithoutImage,
+} from '../../lib/media';
 import { guardSectionProducts } from '../../services/products';
 import type { Category, Product, PuzzleCell } from '../../types/store';
+import HexImage from './HexImage';
 import { getPuzzleProductSquareImage, validatePuzzleImageFile } from './puzzleLayout';
 
 interface DesignGalleryProps {
@@ -26,12 +32,18 @@ export default function DesignGallery({
   onSelectCustomFiles,
   onValidationError,
 }: DesignGalleryProps) {
+  const { settings } = useStore();
+  const hideNoImage = shouldHideProductsWithoutImage(settings);
   const [search, setSearch] = useState('');
   const [selectedCatId, setSelectedCatId] = useState<string>('all');
 
   const puzzleProducts = useMemo(
-    () => guardSectionProducts(products.filter((p) => p.active !== false), 'puzzle'),
-    [products]
+    () =>
+      guardSectionProducts(
+        products.filter((p) => p.active !== false && (!hideNoImage || productHasImage(p))),
+        'puzzle'
+      ),
+    [products, hideNoImage]
   );
 
   const availableCategories = useMemo(() => {
@@ -180,7 +192,7 @@ export default function DesignGallery({
             </span>
             <input
               type="file"
-              accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,image/heic,image/heif,.heic,.heif,.bmp,.avif,.gif,.webp,.png,.jpg,.jpeg"
               multiple
               onChange={handleFileInput}
               className="hidden"
@@ -188,41 +200,37 @@ export default function DesignGallery({
           </label>
 
           {filteredProducts.map((product) => {
-            const rawImg = getPuzzleProductSquareImage(product);
+            const hasImg = productHasImage(product);
+            const rawImg = hasImg ? getPuzzleProductSquareImage(product) : '';
             const imgUrl = rawImg ? optimizeStorageUrl(rawImg, { width: 480, quality: 80 }) : '';
             const usedCount = usageMap.get(product.id) || 0;
             const outOfStock = product.in_stock === false;
+            const cannotAdd = outOfStock || !hasImg || !imgUrl;
 
             return (
               <div
                 key={product.id}
-                className={`flex flex-col rounded-[20px] border border-[#8ED8F8]/50 bg-white p-2 shadow-xs transition-shadow hover:shadow-md ${
+                className={`flex flex-col overflow-visible rounded-[20px] border border-[#8ED8F8]/50 bg-white p-2 shadow-xs transition-shadow hover:shadow-md ${
                   outOfStock ? 'opacity-55' : ''
                 }`}
               >
                 <button
                   type="button"
-                  disabled={outOfStock}
+                  disabled={cannotAdd}
                   onClick={() => onAddDesign(product)}
-                  className="relative aspect-square w-full overflow-hidden rounded-[14px] bg-[#EBF7FD] cursor-pointer disabled:cursor-not-allowed"
+                  className="group relative flex w-full items-center justify-center overflow-visible py-2.5 cursor-pointer disabled:cursor-not-allowed"
                 >
-                  {imgUrl ? (
-                    <img
-                      src={imgUrl}
-                      alt={product.name}
-                      loading="lazy"
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
-                    />
-                  ) : (
-                    <div className="flex h-full w-full items-center justify-center font-latin text-xs text-[#1B5870]/60 p-2 text-center">
-                      {product.name}
-                    </div>
-                  )}
+                  <HexImage
+                    src={imgUrl}
+                    alt={product.name}
+                    selected={usedCount > 0}
+                    disabled={cannotAdd}
+                    className="w-[82%] mx-auto"
+                  />
                   {usedCount > 0 && (
                     <span
                       dir="ltr"
-                      className="absolute top-1.5 left-1.5 rounded-full bg-[#00AEEF] px-2 py-0.5 font-latin text-[10px] text-white shadow"
+                      className="absolute top-1.5 left-1.5 rounded-full bg-[#0B8FC9] px-2 py-0.5 font-latin text-[10px] text-white shadow"
                     >
                       ×{usedCount}
                     </span>
@@ -239,9 +247,9 @@ export default function DesignGallery({
 
                 <button
                   type="button"
-                  disabled={outOfStock}
+                  disabled={cannotAdd}
                   onClick={() => onAddDesign(product)}
-                  className="mt-2 inline-flex w-full min-h-[36px] items-center justify-center gap-1 rounded-full bg-[#00AEEF] px-3 py-1.5 font-arabic text-xs text-white hover:brightness-105 active:scale-[0.98] transition disabled:opacity-50 cursor-pointer"
+                  className="mt-2 inline-flex w-full min-h-[36px] items-center justify-center gap-1 rounded-full bg-[#00AEEF] px-3 py-1.5 font-arabic text-xs text-white hover:brightness-105 active:scale-[0.98] transition disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <Plus className="h-3.5 w-3.5" />
                   <span>{outOfStock ? 'غير متوفر' : '+ إضافة'}</span>

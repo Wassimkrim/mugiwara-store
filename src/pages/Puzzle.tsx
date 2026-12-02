@@ -23,6 +23,7 @@ import {
   subscribeToSectionChanges,
 } from '../services/products';
 import { DEFAULT_PUZZLE_CONFIG } from '../data/demoData';
+import { productHasImage } from '../lib/media';
 import { getCanonicalUrl, usePageSeo } from '../lib/seo';
 import type { Category, Product, PuzzleCell } from '../types/store';
 
@@ -172,7 +173,7 @@ export default function Puzzle() {
 
   const handleAddDesign = useCallback(
     (product: Product) => {
-      if (product.in_stock === false) return;
+      if (product.in_stock === false || !productHasImage(product)) return;
       placeNewCell({ product_id: product.id });
     },
     [placeNewCell]

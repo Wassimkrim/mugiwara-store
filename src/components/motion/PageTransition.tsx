@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { forwardRef } from 'react';
 import { m, type TargetAndTransition, type Variants } from 'motion/react';
 import { useAppReducedMotion } from '../../lib/motion';
 
@@ -14,11 +14,10 @@ interface PageTransitionProps {
   mode?: PageTransitionMode;
 }
 
-export default function PageTransition({
-  children,
-  className,
-  mode,
-}: PageTransitionProps) {
+const PageTransition = forwardRef<HTMLDivElement, PageTransitionProps>(function PageTransition(
+  { children, className, mode },
+  ref
+) {
   const reduced = useAppReducedMotion();
 
   const variants: Variants = {
@@ -53,14 +52,17 @@ export default function PageTransition({
 
   return (
     <m.div
+      ref={ref}
       custom={mode}
       variants={variants}
       initial={mode?.isPop || mode?.skipOuterEnter ? false : 'initial'}
       animate="animate"
       exit="exit"
-      className={className}
+      className={className ? `w-full ${className}` : 'w-full'}
     >
       {children}
     </m.div>
   );
-}
+});
+
+export default PageTransition;
