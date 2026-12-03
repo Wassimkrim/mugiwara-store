@@ -1,0 +1,210 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Barlow";
+  src: url("/fonts/Barlow-ExtraBold.woff2") format("woff2");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA,
+    U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Barlow Fallback";
+  src: local("Arial Black"), local("Arial Bold"), local("Helvetica Neue Bold"), local("sans-serif");
+  font-weight: 800;
+  font-style: normal;
+  size-adjust: 98%;
+  ascent-override: 96%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+}
+
+@font-face {
+  font-family: "Cairo";
+  src: url("/fonts/Cairo-Arabic.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF,
+    U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74,
+    U+FE76-FEFC, U+102E0-102FB;
+}
+
+@font-face {
+  font-family: "Abdo Logo";
+  src:
+    local("Abdo Logo"),
+    local("Abdo Logo Regular"),
+    local("AbdoLogo-Regular"),
+    local("AbdoLogo"),
+    local("ABDOL LOGO");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --font-latin: "Barlow", "Barlow Fallback", sans-serif;
+  --font-arabic: "Abdo Logo", "Cairo", sans-serif;
+  --font-arabic-scale: 1.22;
+  --font-arabic-tracking: 0em;
+
+  --color-blue-primary: #00AEEF;
+  --color-blue-mid: #00B8F1;
+  --color-blue-light: #44C6F6;
+  --color-blue-soft: #8ED8F8;
+  --color-bg-pale: #C8EAF9;
+  --color-pill-dark: rgba(0, 110, 160, 0.45);
+  --color-red-accent: #E03A3E;
+  --color-green-accent: #00D120;
+  --color-green-soft: #2DBE3C;
+  --color-gray-btn: #8A8A8A;
+  --color-product-title: #00A3E0;
+  --color-section-teal: #1B5870;
+}
+
+html {
+  font-size: calc(16px * var(--font-scale, 1));
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-bg-pale);
+  font-family: var(--font-latin), var(--font-arabic);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  overflow-x: hidden;
+  touch-action: manipulation;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--color-bg-pale);
+  font-family: var(--font-latin), var(--font-arabic);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  touch-action: pan-y pinch-zoom;
+}
+
+button,
+a,
+[role="button"] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.font-latin {
+  font-family: var(--font-latin);
+  font-weight: var(--font-latin-weight, 800);
+}
+
+.font-arabic {
+  font-family: var(--font-arabic);
+  font-weight: var(--font-arabic-weight, 400);
+  letter-spacing: var(--font-arabic-tracking, 0em);
+  font-synthesis: none;
+  --text-xs: calc(0.75rem * var(--font-arabic-scale, 1.22));
+  --text-sm: calc(0.875rem * var(--font-arabic-scale, 1.22));
+  --text-base: calc(1rem * var(--font-arabic-scale, 1.22));
+  --text-lg: calc(1.125rem * var(--font-arabic-scale, 1.22));
+  --text-xl: calc(1.25rem * var(--font-arabic-scale, 1.22));
+  --text-2xl: calc(1.5rem * var(--font-arabic-scale, 1.22));
+  --text-3xl: calc(1.875rem * var(--font-arabic-scale, 1.22));
+}
+
+.text-outline-blue {
+  color: #ffffff;
+  font-family: var(--font-latin);
+  font-weight: 800;
+  -webkit-text-stroke: 6px var(--color-blue-primary);
+  paint-order: stroke fill;
+  text-shadow: 0 2px 8px rgba(0, 110, 160, 0.25);
+}
+
+@keyframes subtleGlow {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(224, 58, 62, 0.45), 0 6px 18px rgba(224, 58, 62, 0.25);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(224, 58, 62, 0), 0 8px 22px rgba(224, 58, 62, 0.4);
+  }
+}
+
+.btn-order-glow {
+  animation: subtleGlow 2.4s ease-in-out infinite;
+}
+
+@keyframes mgwBgDrift {
+  0% {
+    transform: scale(1.03) translate3d(-4px, -6px, 0);
+  }
+  100% {
+    transform: scale(1.03) translate3d(4px, 6px, 0);
+  }
+}
+
+.mgw-bg-drift {
+  animation: mgwBgDrift 16s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-order-glow,
+  .mgw-bg-drift {
+    animation: none;
+  }
+}
+
+/* Clean horizontal scrollbar hiding for category/filter strips */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Hexagon shadow-only hover & press interaction (never animates filter) */
+.hex-shadow-interactive {
+  transition: transform 200ms ease-out;
+}
+
+.hex-shadow-hover-layer {
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .hex-shadow-interactive:hover,
+  .group:hover .hex-shadow-interactive {
+    transform: scale(1.04);
+    will-change: transform;
+  }
+
+  .hex-shadow-interactive:hover .hex-shadow-hover-layer,
+  .group:hover .hex-shadow-interactive .hex-shadow-hover-layer {
+    opacity: 1;
+  }
+}
+
+.hex-shadow-interactive:active {
+  transform: scale(1.04);
+  will-change: transform;
+}
+
+.hex-shadow-interactive:active .hex-shadow-hover-layer {
+  opacity: 1;
+}
+
+/* Print sheet styles for admin order invoices */
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

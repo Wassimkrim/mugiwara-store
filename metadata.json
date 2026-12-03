@@ -1,0 +1,6 @@
+{
+  "name": "MUGIWARA STORE",
+  "description": "MUGIWARA STORE | Mugs, Posters, Infinite Puzzel & Custom Orders across Algeria with ZR EXPRESS Cash on Delivery.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
