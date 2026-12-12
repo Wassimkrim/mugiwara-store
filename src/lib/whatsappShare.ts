@@ -119,19 +119,40 @@ function triggerFileDownload(file: File): boolean {
   }
 }
 
+function isInsideIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+function isMobileBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const uaMobile =
+    typeof navigator !== 'undefined' &&
+    /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  const coarsePointer =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(pointer: coarse)').matches;
+  return uaMobile || coarsePointer;
+}
+
 export function openWhatsappUrl(waUrl: string): { opened: boolean; popupBlocked: boolean } {
   if (!waUrl || typeof window === 'undefined') {
     return { opened: false, popupBlocked: false };
   }
+  const inIframe = isInsideIframe();
   try {
+    // On mobile outside an iframe, direct navigation jumps straight into the WhatsApp seller chat app
+    if (isMobileBrowser() && !inIframe) {
+      window.location.href = waUrl;
+      return { opened: true, popupBlocked: false };
+    }
+
     const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
     if (!popup || popup.closed || typeof popup.closed === 'undefined') {
-      let inIframe = false;
-      try {
-        inIframe = window.self !== window.top;
-      } catch {
-        inIframe = true;
-      }
       if (!inIframe) {
         window.location.href = waUrl;
         return { opened: true, popupBlocked: false };
@@ -150,24 +171,22 @@ export async function shareImagesAndTextToWhatsapp(params: {
   files: File[];
 }): Promise<WhatsappShareResult> {
   const { waNumberDigits, text, files } = params;
-
-  // 1. Mobile & Web Share Level 2 devices: invoke navigator.share synchronously inside click gesture
-  if (canNativeShareFiles(files)) {
-    try {
-      await navigator.share({
-        files,
-        text,
-      });
-      return { method: 'native_share', popupBlocked: false };
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        return { method: 'cancelled', popupBlocked: false };
-      }
-      // On non-abort share error (e.g. WebView restriction), continue to fallback below
-    }
+  const waUrl = buildWhatsappOrderUrl(waNumberDigits, text);
+  if (!waUrl) {
+    return { method: 'wa_only', popupBlocked: false };
   }
 
-  // 2. Desktop / non-WebShare fallback: copy single image to clipboard (for Ctrl+V) or download files, then open wa.me
+  // On mobile devices or when no image files are present, jump straight to the seller's WhatsApp chat
+  // without opening the generic OS share sheet or contact picker.
+  if (isMobileBrowser() || files.length === 0) {
+    const openRes = openWhatsappUrl(waUrl);
+    return {
+      method: 'wa_only',
+      popupBlocked: openRes.popupBlocked,
+    };
+  }
+
+  // On desktop browsers: copy single image to clipboard (for Ctrl+V) or download files, then open seller's wa.me chat
   let copied = false;
   let downloaded = false;
 
@@ -184,7 +203,6 @@ export async function shareImagesAndTextToWhatsapp(params: {
     }
   }
 
-  const waUrl = buildWhatsappOrderUrl(waNumberDigits, text);
   const openRes = openWhatsappUrl(waUrl);
 
   const method: WhatsappShareMethod = copied

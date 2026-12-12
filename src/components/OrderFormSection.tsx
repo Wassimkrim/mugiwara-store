@@ -36,6 +36,7 @@ import {
 } from '../lib/orderMessage';
 import { getDesignPreviewUrl } from '../services/designUpload';
 import {
+  openWhatsappUrl,
   preparePngFilesFromUrls,
   shareImagesAndTextToWhatsapp,
 } from '../lib/whatsappShare';
@@ -694,28 +695,12 @@ export default function OrderFormSection({
   useEffect(() => {
     if (!successOrderNum || !waUrl || !waButtonVisible) return;
     if (waOrderSettings.auto_open !== true) return;
-    // Skip text-only auto_open redirect when custom images are ready to be attached via the click gesture
-    if ((completedOrder?.imagePreviewUrls.length || 0) > 0) return;
     if (autoOpenedForOrderRef.current === successOrderNum) return;
     autoOpenedForOrderRef.current = successOrderNum;
 
     const timer = window.setTimeout(() => {
-      try {
-        const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
-        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
-          let inIframe = false;
-          try {
-            inIframe = window.self !== window.top;
-          } catch {
-            inIframe = true;
-          }
-          if (!inIframe) {
-            window.location.href = waUrl;
-          } else {
-            setWaPopupBlocked(true);
-          }
-        }
-      } catch {
+      const res = openWhatsappUrl(waUrl);
+      if (res.popupBlocked) {
         setWaPopupBlocked(true);
       }
     }, 800);
@@ -726,7 +711,6 @@ export default function OrderFormSection({
     waUrl,
     waButtonVisible,
     waOrderSettings.auto_open,
-    completedOrder?.imagePreviewUrls.length,
   ]);
 
   const handleOpenWhatsapp = () => {
@@ -740,13 +724,7 @@ export default function OrderFormSection({
         text: waMessage,
         files: preparedImageFiles,
       }).then((res) => {
-        if (res.method === 'native_share') {
-          setWaShareStatus({
-            tone: 'ok',
-            text: 'تم تجهيز الصور وتفاصيل الطلب في واتساب — اضغط إرسال داخل المحادثة.',
-            showDirectWaLink: true,
-          });
-        } else if (res.method === 'clipboard_and_wa') {
+        if (res.method === 'clipboard_and_wa') {
           setWaShareStatus({
             tone: 'ok',
             text: res.popupBlocked
@@ -762,12 +740,6 @@ export default function OrderFormSection({
               : 'تم حفظ الصور وفتح واتساب — أرفق الصور المحفوظة داخل المحادثة واضغط إرسال.',
             showDirectWaLink: res.popupBlocked,
           });
-        } else if (res.method === 'cancelled') {
-          setWaShareStatus({
-            tone: 'info',
-            text: 'يمكنك الضغط مرة أخرى لمشاركة الصور، أو فتح محادثة المتجر مباشرة:',
-            showDirectWaLink: true,
-          });
         } else if (res.popupBlocked) {
           setWaPopupBlocked(true);
         }
@@ -775,9 +747,9 @@ export default function OrderFormSection({
       return;
     }
 
-    const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
-    if (!popup || popup.closed || typeof popup.closed === 'undefined') {
-      window.location.href = waUrl;
+    const res = openWhatsappUrl(waUrl);
+    if (res.popupBlocked) {
+      setWaPopupBlocked(true);
     }
   };
 
@@ -871,18 +843,10 @@ export default function OrderFormSection({
               style={{ backgroundColor: 'var(--color-green-accent)' }}
             >
               <MessageCircle className="h-5 w-5 shrink-0" />
-              <span>
-                {preparedImageFiles.length > 1
-                  ? 'إرسال الطلب والصور عبر واتساب'
-                  : preparedImageFiles.length === 1
-                    ? 'إرسال الطلب والصورة عبر واتساب'
-                    : 'إرسال الطلب عبر واتساب'}
-              </span>
+              <span>إرسال الطلب عبر واتساب</span>
             </button>
             <p className="font-arabic text-xs text-slate-500 mt-2">
-              {preparedImageFiles.length > 0
-                ? 'اضغط أعلاه لإرسال تفاصيل الطلب مع صورك المضبوطة عبر واتساب'
-                : 'اضغط إرسال داخل واتساب ليصلنا طلبك فوراً'}
+              اضغط إرسال داخل واتساب ليصلنا طلبك فوراً
             </p>
             {waShareStatus && (
               <div
@@ -913,9 +877,7 @@ export default function OrderFormSection({
             )}
             {!waShareStatus && hasCustomerImages && (
               <p className="font-arabic text-xs text-[#1B5870] mt-1 font-semibold">
-                {preparedImageFiles.length > 0
-                  ? 'صورتك جاهزة للإرفاق تلقائياً مع الطلب'
-                  : 'أرسل صورك أيضاً داخل المحادثة'}
+                أرسل صورك أيضاً داخل المحادثة
               </p>
             )}
           </div>

@@ -142,13 +142,7 @@ export default function CustomHexWhatsAppModal({
       text: waMessage,
       files: preparedFiles,
     }).then((res) => {
-      if (res.method === 'native_share') {
-        setShareStatus({
-          tone: 'ok',
-          text: 'تم تجهيز الصورة وتفاصيل الطلب في واتساب — اضغط إرسال داخل المحادثة.',
-          showDirectWaLink: true,
-        });
-      } else if (res.method === 'clipboard_and_wa') {
+      if (res.method === 'clipboard_and_wa') {
         setShareStatus({
           tone: 'ok',
           text: res.popupBlocked
@@ -164,17 +158,17 @@ export default function CustomHexWhatsAppModal({
             : 'تم حفظ الصور وفتح واتساب — أرفق الصور المحفوظة داخل المحادثة واضغط إرسال.',
           showDirectWaLink: res.popupBlocked,
         });
-      } else if (res.method === 'cancelled') {
-        setShareStatus({
-          tone: 'info',
-          text: 'يمكنك الضغط مرة أخرى لمشاركة الصورة، أو فتح محادثة المتجر مباشرة:',
-          showDirectWaLink: true,
-        });
       } else if (res.popupBlocked) {
         setShareStatus({
           tone: 'info',
-          text: 'المتصفح منع الفتح التلقائي — اضغط أدناه لفتح واتساب:',
+          text: 'المتصفح منع الفتح التلقائي — اضغط أدناه لفتح محادثة المتجر على واتساب:',
           showDirectWaLink: true,
+        });
+      } else if (items.length > 0) {
+        setShareStatus({
+          tone: 'ok',
+          text: 'تم فتح محادثة المتجر على واتساب — أرسل صورك أيضاً داخل المحادثة.',
+          showDirectWaLink: false,
         });
       }
     });
