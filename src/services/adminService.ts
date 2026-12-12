@@ -551,11 +551,23 @@ export async function applyVariantsToProducts(
 ) {
   if (!supabase) throw new Error('Supabase غير متصل');
   if (ids.length === 0) return;
-  const sanitized = variants.map((v) => ({
-    type_id: v.type_id,
-    extra: Math.max(0, Number(v.extra) || 0),
-    in_stock: Boolean(v.in_stock),
-  }));
+  const sanitized = variants.map((v) => {
+    const cleanSizes = Array.isArray(v.sizes)
+      ? v.sizes
+          .filter((s) => s && s.name?.trim())
+          .map((s) => ({
+            name: s.name.trim(),
+            extra: Math.max(0, Number(s.extra) || 0),
+            in_stock: s.in_stock !== false,
+          }))
+      : [];
+    return {
+      type_id: v.type_id,
+      extra: Math.max(0, Number(v.extra) || 0),
+      in_stock: Boolean(v.in_stock),
+      ...(cleanSizes.length > 0 ? { sizes: cleanSizes } : {}),
+    };
+  });
   const { error } = await supabase
     .from('products')
     .update({ variants: sanitized })

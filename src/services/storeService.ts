@@ -22,9 +22,12 @@ import type {
   DeliveryRate,
   DeliveryType,
   OrderItemPayload,
+  OrderSummaryData,
+  OrderSummaryItemData,
   PuzzleConfig,
   SectionItem,
   StoreSettings,
+  WhatsappOrderSettings,
   WilayaDeliveryMode,
   ZrOffice,
 } from '../types/store';
@@ -360,6 +363,19 @@ function mergeSettings(rows: Array<{ key: string; value: unknown }>): StoreSetti
             }
           }
           merged.wilaya_delivery_modes = cleanModes;
+        }
+        break;
+      case 'whatsapp_order':
+        if (val && typeof val === 'object' && !Array.isArray(val)) {
+          const raw = val as Partial<WhatsappOrderSettings>;
+          merged.whatsapp_order = {
+            enabled: raw.enabled !== false,
+            auto_open: raw.auto_open !== undefined ? Boolean(raw.auto_open) : true,
+            title:
+              typeof raw.title === 'string' && raw.title.trim()
+                ? raw.title.trim()
+                : 'طلب جديد',
+          };
         }
         break;
     }
@@ -757,6 +773,52 @@ export async function submitOrderRpc(
     return { order_number: String((data as { order_number: string }).order_number) };
   }
   return { order_number: 'MGW-000001' };
+}
+
+export async function fetchOrderSummaryRpc(
+  orderNumber: string,
+  phone: string
+): Promise<OrderSummaryData | null> {
+  if (!isSupabaseConfigured || !supabase) {
+    return null;
+  }
+  try {
+    const { data, error } = await supabase.rpc('get_order_summary', {
+      p_order_number: orderNumber,
+      p_phone: phone,
+    });
+    if (error || !data || typeof data !== 'object') {
+      if (error) {
+        console.warn('[get_order_summary RPC warning]', error.message);
+      }
+      return null;
+    }
+    const raw = data as Record<string, unknown>;
+    if (!raw.order_number) return null;
+    return {
+      order_number: String(raw.order_number),
+      customer_name: String(raw.customer_name ?? ''),
+      phone: String(raw.phone ?? phone),
+      wilaya_code: Number(raw.wilaya_code ?? 0),
+      wilaya_name: typeof raw.wilaya_name === 'string' ? raw.wilaya_name : '',
+      commune: typeof raw.commune === 'string' ? raw.commune : '',
+      address: typeof raw.address === 'string' ? raw.address : '',
+      delivery_type: raw.delivery_type === 'desk' ? 'desk' : 'home',
+      desk_name: typeof raw.desk_name === 'string' ? raw.desk_name : undefined,
+      notes: typeof raw.notes === 'string' ? raw.notes : undefined,
+      items: Array.isArray(raw.items) ? (raw.items as OrderSummaryItemData[]) : [],
+      subtotal: Number(raw.subtotal ?? 0) || 0,
+      discount: Number(raw.discount ?? 0) || 0,
+      coupon_code: typeof raw.coupon_code === 'string' ? raw.coupon_code : undefined,
+      delivery_fee: Number(raw.delivery_fee ?? 0) || 0,
+      total: Number(raw.total ?? 0) || 0,
+      is_custom: Boolean(raw.is_custom),
+      custom_count: Number(raw.custom_count ?? 0) || 0,
+    };
+  } catch (err) {
+    console.warn('[get_order_summary exception]', err);
+    return null;
+  }
 }
 
 export async function uploadCustomDesignFile(file: File): Promise<string> {

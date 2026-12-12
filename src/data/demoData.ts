@@ -126,6 +126,11 @@ export const DEFAULT_STORE_SETTINGS: StoreSettings = {
   font_scale: 1,
   hide_products_without_image: true,
   telegram_notifications_enabled: true,
+  whatsapp_order: {
+    enabled: true,
+    auto_open: true,
+    title: 'طلب جديد',
+  },
   interface_texts: {
     categories_title: 'Categories',
     products_title: 'Products',

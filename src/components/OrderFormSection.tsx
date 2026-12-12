@@ -8,6 +8,7 @@ import {
   Clock,
   Loader2,
   MapPin,
+  MessageCircle,
   Minus,
   Phone,
   Plus,
@@ -19,9 +20,28 @@ import { useStore } from '../context/StoreContext';
 import { fetchEnabledWilayas } from '../services/delivery';
 import { fetchCommunesByWilaya, type CommuneItem } from '../services/communes';
 import { fetchWilayaPickupOffices } from '../services/zrOffices';
-import { checkCouponRpc, submitOrderRpc, type CheckCouponResult } from '../services/storeService';
+import {
+  checkCouponRpc,
+  fetchOrderSummaryRpc,
+  submitOrderRpc,
+  type CheckCouponResult,
+} from '../services/storeService';
 import { notifyOrderTelegram } from '../services/telegramService';
-import type { DeliveryRate, DeliveryType, OrderItemPayload, ZrOffice } from '../types/store';
+import {
+  DEFAULT_WHATSAPP_ORDER_SETTINGS,
+  buildWhatsappOrderUrl,
+  formatOrderWhatsAppMessage,
+  formatWhatsappDigits,
+  hasOrderCustomerImages,
+} from '../lib/orderMessage';
+import type {
+  DeliveryRate,
+  DeliveryType,
+  OrderItemPayload,
+  OrderSummaryData,
+  OrderSummaryItemData,
+  ZrOffice,
+} from '../types/store';
 import CommuneCombobox from './CommuneCombobox';
 import OfficePicker from './OfficePicker';
 
@@ -86,8 +106,14 @@ export default function OrderFormSection({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successOrderNum, setSuccessOrderNum] = useState<string | null>(null);
   const [isDemoOrder, setIsDemoOrder] = useState(false);
+  const [completedOrder, setCompletedOrder] = useState<{
+    summary: OrderSummaryData;
+    usedFallback: boolean;
+  } | null>(null);
+  const [waPopupBlocked, setWaPopupBlocked] = useState(false);
 
   const officesAbortRef = useRef<AbortController | null>(null);
+  const autoOpenedForOrderRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (deliveryRates.length > 0) {
@@ -427,6 +453,96 @@ export default function OrderFormSection({
         custom_design_urls: customDesignUrls.length > 0 ? customDesignUrls : undefined,
       });
 
+      const resolvedWilayaCode = hideDelivery
+        ? fallbackWilayaCode
+        : Number(selectedRate!.wilaya_code);
+      const resolvedDeliveryType: DeliveryType = hideDelivery ? 'home' : deliveryType;
+      const resolvedDeskName =
+        !hideDelivery && deliveryType === 'desk' && selectedOffice
+          ? selectedOffice.name
+          : undefined;
+
+      const fallbackSummary: OrderSummaryData = {
+        order_number: result.order_number,
+        customer_name: cleanName,
+        phone: cleanPhone,
+        wilaya_code: resolvedWilayaCode,
+        wilaya_name: hideDelivery ? '' : selectedRate?.wilaya_name || '',
+        commune: hideDelivery ? '' : finalCommune,
+        address: hideDelivery ? '' : finalAddress,
+        delivery_type: resolvedDeliveryType,
+        desk_name: resolvedDeskName,
+        notes: combinedNotes || undefined,
+        items: isCustom
+          ? []
+          : effectiveItems.map((it): OrderSummaryItemData => {
+              const unitP = Number(it.price || 0);
+              if (it.kind === 'puzzle') {
+                const cellCount =
+                  it.puzzle_summary?.cellCount ??
+                  (Array.isArray(it.cells) ? it.cells.length : 0);
+                const customCount =
+                  it.puzzle_summary?.customCount ??
+                  (Array.isArray(it.cells)
+                    ? it.cells.filter((c) => 'custom_path' in c && Boolean(c.custom_path))
+                        .length
+                    : 0);
+                const tierPercent = it.puzzle_summary?.discountPercent ?? 0;
+                return {
+                  kind: 'puzzle',
+                  name: it.name,
+                  qty: it.qty,
+                  unit_price: unitP,
+                  line_total: unitP * it.qty,
+                  cell_count: cellCount,
+                  custom_count: customCount,
+                  tier_percent: tierPercent,
+                  puzzle_summary: it.puzzle_summary,
+                  cells: it.cells,
+                };
+              }
+              return {
+                kind: 'product',
+                product_id: it.product_id,
+                name: it.name || 'منتج',
+                qty: it.qty,
+                unit_price: unitP,
+                line_total: unitP * it.qty,
+                type_name: it.type_name,
+                size: it.size,
+                color: it.color,
+                color_ar: it.color_ar,
+              };
+            }),
+        subtotal: isCustom ? 0 : subtotal,
+        discount: isCustom ? 0 : couponDiscount,
+        coupon_code: !isCustom && appliedCoupon?.valid ? appliedCoupon.code : undefined,
+        delivery_fee: hideDelivery ? 0 : deliveryFee,
+        total: hideDelivery
+          ? isCustom
+            ? 0
+            : subtotal
+          : isCustom
+            ? deliveryFee
+            : estimatedTotal,
+        is_custom: isCustom,
+        custom_count: customDesignUrls.length,
+      };
+
+      let rpcSummary: OrderSummaryData | null = null;
+      if (!result.demo) {
+        rpcSummary = await Promise.race<OrderSummaryData | null>([
+          fetchOrderSummaryRpc(result.order_number, cleanPhone),
+          new Promise<null>((resolve) => {
+            window.setTimeout(() => resolve(null), 3500);
+          }),
+        ]);
+      }
+
+      const resolvedSummary = rpcSummary ?? fallbackSummary;
+      const usedFallback = !rpcSummary;
+
+      setCompletedOrder({ summary: resolvedSummary, usedFallback });
       setSuccessOrderNum(result.order_number);
       setIsDemoOrder(Boolean(result.demo));
       onSuccessClearCart?.();
@@ -436,15 +552,12 @@ export default function OrderFormSection({
           order_number: result.order_number,
           customer_name: cleanName,
           phone: cleanPhone,
-          wilaya_code: hideDelivery ? fallbackWilayaCode : Number(selectedRate!.wilaya_code),
+          wilaya_code: resolvedWilayaCode,
           wilaya_name: hideDelivery ? undefined : selectedRate?.wilaya_name,
           commune: hideDelivery ? undefined : finalCommune,
           address: hideDelivery ? undefined : finalAddress,
-          delivery_type: hideDelivery ? 'home' : deliveryType,
-          desk_name:
-            !hideDelivery && deliveryType === 'desk' && selectedOffice
-              ? selectedOffice.name
-              : undefined,
+          delivery_type: resolvedDeliveryType,
+          desk_name: resolvedDeskName,
           hide_delivery: hideDelivery,
           notes: combinedNotes || undefined,
           coupon_code: appliedCoupon?.valid ? appliedCoupon.code : undefined,
@@ -479,7 +592,77 @@ export default function OrderFormSection({
     }
   };
 
+  const waOrderSettings = settings.whatsapp_order ?? DEFAULT_WHATSAPP_ORDER_SETTINGS;
+  const waNumberDigits = useMemo(
+    () => formatWhatsappDigits(settings.whatsapp || ''),
+    [settings.whatsapp]
+  );
+  const waButtonVisible = Boolean(
+    waOrderSettings.enabled !== false && waNumberDigits && completedOrder
+  );
+
+  const waMessage = useMemo(() => {
+    if (!completedOrder) return '';
+    return formatOrderWhatsAppMessage(completedOrder.summary, {
+      storeName: settings.store_name,
+      title: waOrderSettings.title,
+      currency,
+      isFallback: completedOrder.usedFallback,
+      whatsappNumber: waNumberDigits,
+    });
+  }, [completedOrder, settings.store_name, waOrderSettings.title, currency, waNumberDigits]);
+
+  const waUrl = useMemo(() => {
+    if (!waButtonVisible || !waMessage) return '';
+    return buildWhatsappOrderUrl(waNumberDigits, waMessage);
+  }, [waButtonVisible, waNumberDigits, waMessage]);
+
+  const hasCustomerImages = useMemo(
+    () => hasOrderCustomerImages(completedOrder?.summary),
+    [completedOrder]
+  );
+
+  useEffect(() => {
+    if (!successOrderNum || !waUrl || !waButtonVisible) return;
+    if (waOrderSettings.auto_open !== true) return;
+    if (autoOpenedForOrderRef.current === successOrderNum) return;
+    autoOpenedForOrderRef.current = successOrderNum;
+
+    const timer = window.setTimeout(() => {
+      try {
+        const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
+        if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+          let inIframe = false;
+          try {
+            inIframe = window.self !== window.top;
+          } catch {
+            inIframe = true;
+          }
+          if (!inIframe) {
+            window.location.href = waUrl;
+          } else {
+            setWaPopupBlocked(true);
+          }
+        }
+      } catch {
+        setWaPopupBlocked(true);
+      }
+    }, 800);
+
+    return () => window.clearTimeout(timer);
+  }, [successOrderNum, waUrl, waButtonVisible, waOrderSettings.auto_open]);
+
+  const handleOpenWhatsapp = () => {
+    if (!waUrl) return;
+    setWaPopupBlocked(false);
+    const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
+    if (!popup || popup.closed || typeof popup.closed === 'undefined') {
+      window.location.href = waUrl;
+    }
+  };
+
   if (successOrderNum) {
+    const displayedItems = completedOrder?.summary.items || [];
     return (
       <m.div
         dir="rtl"
@@ -496,8 +679,11 @@ export default function OrderFormSection({
           <CheckCircle2 className="h-12 w-12" />
         </m.div>
 
-        <h3 className="font-arabic text-2xl text-slate-900">
-          تم تسجيل طلبك بنجاح!
+        <h3 className="font-arabic text-xl sm:text-2xl text-slate-900">
+          تم تسجيل طلبك رقم{' '}
+          <span dir="ltr" className="font-latin text-[#00AEEF]">
+            {successOrderNum}
+          </span>
         </h3>
         <p className="font-arabic text-sm text-slate-600 mt-2 max-w-sm">
           شكراً لتعاملك مع{' '}
@@ -515,19 +701,19 @@ export default function OrderFormSection({
           <p dir="ltr" className="font-latin text-2xl text-[#00AEEF] mt-1 tracking-wider">
             {successOrderNum}
           </p>
-          {!isCustom && effectiveItems.length > 0 && (
+          {!isCustom && displayedItems.length > 0 && (
             <div className="mt-3 pt-2.5 border-t border-[#8ED8F8]/50 space-y-1.5 text-right">
-              {effectiveItems.map((it, idx) => (
+              {displayedItems.map((it, idx) => (
                 <div
                   key={`${it.product_id || it.kind || 's'}-${idx}`}
                   className="text-[11px] text-slate-700"
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span dir="ltr" className="font-latin text-slate-900 truncate">
-                      {it.name || 'Product'}
+                      {it.name || it.product_name || 'Product'}
                     </span>
                     <span dir="ltr" className="font-latin text-slate-500 shrink-0">
-                      ×{it.qty}
+                      ×{it.qty ?? 1}
                     </span>
                   </div>
                   {(it.type_name || it.size) && (
@@ -538,11 +724,11 @@ export default function OrderFormSection({
                       {[it.type_name, it.size].filter(Boolean).join(' · ')}
                     </p>
                   )}
-                  {it.kind === 'puzzle' && it.puzzle_summary && (
+                  {it.kind === 'puzzle' && (
                     <p className="font-arabic text-[10.5px] text-[#1B5870]">
-                      {it.puzzle_summary.cellCount} سداسي
-                      {it.puzzle_summary.customCount > 0 &&
-                        ` (${it.puzzle_summary.customCount} خاصة)`}
+                      {it.cell_count ?? it.puzzle_summary?.cellCount ?? 0} سداسي
+                      {(it.custom_count ?? it.puzzle_summary?.customCount ?? 0) > 0 &&
+                        ` (${it.custom_count ?? it.puzzle_summary?.customCount} خاصة)`}
                     </p>
                   )}
                 </div>
@@ -556,11 +742,38 @@ export default function OrderFormSection({
           )}
         </div>
 
+        {waButtonVisible && waUrl && (
+          <div className="mt-5 w-full max-w-xs flex flex-col items-center">
+            <button
+              type="button"
+              onClick={handleOpenWhatsapp}
+              className="w-full min-h-[46px] flex items-center justify-center gap-2 rounded-full px-6 py-2.5 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-95 transition-all cursor-pointer"
+              style={{ backgroundColor: 'var(--color-green-accent)' }}
+            >
+              <MessageCircle className="h-5 w-5 shrink-0" />
+              <span>إرسال الطلب عبر واتساب</span>
+            </button>
+            <p className="font-arabic text-xs text-slate-500 mt-2">
+              اضغط إرسال داخل واتساب ليصلنا طلبك فوراً
+            </p>
+            {waPopupBlocked && (
+              <p className="font-arabic text-[11px] text-amber-700 mt-1">
+                المتصفح منع الفتح التلقائي — اضغط الزر الأخضر أعلاه لفتح واتساب
+              </p>
+            )}
+            {hasCustomerImages && (
+              <p className="font-arabic text-xs text-[#1B5870] mt-1 font-semibold">
+                أرسل صورك أيضاً داخل المحادثة
+              </p>
+            )}
+          </div>
+        )}
+
         {onClose && (
           <button
             type="button"
             onClick={onClose}
-            className="mt-6 min-h-[44px] rounded-full px-8 py-2.5 font-arabic text-white shadow cursor-pointer"
+            className="mt-4 min-h-[44px] rounded-full px-8 py-2.5 font-arabic text-white shadow cursor-pointer"
             style={{ backgroundColor: 'var(--color-blue-primary)' }}
           >
             متابعة التسوق

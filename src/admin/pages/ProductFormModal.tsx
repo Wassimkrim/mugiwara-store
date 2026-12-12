@@ -64,6 +64,25 @@ export default function ProductFormModal({
       ? orderedPuzzleTypes
       : orderedMugsTypes;
 
+  const mapExistingVariantDraft = (existing: ProductVariant): VariantDraft => {
+    const rawSizes = Array.isArray(existing.sizes) ? existing.sizes.filter((s) => s && s.name) : [];
+    return {
+      enabled: true,
+      extra: Math.max(0, Number(existing.extra) || 0),
+      in_stock: existing.in_stock !== false,
+      images: getOptionImages(existing),
+      useCustomSizes: rawSizes.length > 0,
+      sizes: rawSizes.map((s) =>
+        makeSizeDraft({
+          name: s.name,
+          extra: s.extra,
+          in_stock: s.in_stock,
+          images: getOptionImages(s),
+        })
+      ),
+    };
+  };
+
   const [variantDrafts, setVariantDrafts] = useState<Record<string, VariantDraft>>(() => {
     const initialMap: Record<string, VariantDraft> = {};
     const existingVariants = Array.isArray(initial.variants) ? initial.variants : [];
@@ -74,18 +93,15 @@ export default function ProductFormModal({
     for (const pt of orderedMugsTypes) {
       const existing = existingById.get(pt.id);
       if (existing) {
-        initialMap[pt.id] = {
-          enabled: true,
-          extra: Math.max(0, Number(existing.extra) || 0),
-          in_stock: existing.in_stock !== false,
-          images: getOptionImages(existing),
-        };
+        initialMap[pt.id] = mapExistingVariantDraft(existing);
       } else {
         initialMap[pt.id] = {
           enabled: isNewProduct && initSection === 'mugs',
           extra: 0,
           in_stock: true,
           images: [],
+          useCustomSizes: false,
+          sizes: [],
         };
       }
     }
@@ -96,18 +112,15 @@ export default function ProductFormModal({
     for (const pt of orderedPosterTypes) {
       const existing = existingById.get(pt.id);
       if (existing) {
-        initialMap[pt.id] = {
-          enabled: true,
-          extra: Math.max(0, Number(existing.extra) || 0),
-          in_stock: existing.in_stock !== false,
-          images: getOptionImages(existing),
-        };
+        initialMap[pt.id] = mapExistingVariantDraft(existing);
       } else {
         initialMap[pt.id] = {
           enabled: isNewProduct && initSection === 'poster' && defaultPosterType?.id === pt.id,
           extra: 0,
           in_stock: true,
           images: [],
+          useCustomSizes: false,
+          sizes: [],
         };
       }
     }
@@ -115,18 +128,15 @@ export default function ProductFormModal({
     for (const pt of orderedPuzzleTypes) {
       const existing = existingById.get(pt.id);
       if (existing) {
-        initialMap[pt.id] = {
-          enabled: true,
-          extra: Math.max(0, Number(existing.extra) || 0),
-          in_stock: existing.in_stock !== false,
-          images: getOptionImages(existing),
-        };
+        initialMap[pt.id] = mapExistingVariantDraft(existing);
       } else {
         initialMap[pt.id] = {
           enabled: false,
           extra: 0,
           in_stock: true,
           images: [],
+          useCustomSizes: false,
+          sizes: [],
         };
       }
     }
@@ -220,6 +230,47 @@ export default function ProductFormModal({
       if (Number.isNaN(extraNum) || extraNum < 0) {
         return { variants: [], error: `فرق السعر للنوع ${pt.name} يجب أن يكون 0 أو أكثر` };
       }
+
+      let customSizesPayload: ProductSizeOption[] | undefined;
+      if (draft.useCustomSizes) {
+        const rawDraftSizes = Array.isArray(draft.sizes) ? draft.sizes : [];
+        if (rawDraftSizes.length === 0) {
+          return {
+            variants: [],
+            error: `أضف حجماً واحداً على الأقل للنوع ${pt.name} أو ألغِ التخصيص`,
+          };
+        }
+        const seen = new Set<string>();
+        const compiledList: ProductSizeOption[] = [];
+        for (const sz of rawDraftSizes) {
+          const cleanName = sz.name.trim();
+          if (!cleanName) {
+            return { variants: [], error: `يرجى إدخال اسم صالح لكل حجم في النوع ${pt.name}` };
+          }
+          const key = cleanName.toLowerCase();
+          if (seen.has(key)) {
+            return { variants: [], error: `الحجم "${cleanName}" مكرر داخل النوع ${pt.name}` };
+          }
+          seen.add(key);
+          const szExtra = Number(sz.extra ?? 0);
+          if (Number.isNaN(szExtra) || szExtra < 0) {
+            return {
+              variants: [],
+              error: `فرق السعر للحجم ${cleanName} (${pt.name}) يجب أن يكون 0 أو أكثر`,
+            };
+          }
+          const szImgs = (sz.images || []).map((u) => u.trim()).filter(Boolean);
+          compiledList.push({
+            name: cleanName,
+            extra: szExtra,
+            in_stock: Boolean(sz.in_stock),
+            image: szImgs[0] || null,
+            images: szImgs,
+          });
+        }
+        customSizesPayload = compiledList;
+      }
+
       const imgs = (draft.images || []).map((u) => u.trim()).filter(Boolean);
       list.push({
         type_id: pt.id,
@@ -227,6 +278,7 @@ export default function ProductFormModal({
         in_stock: Boolean(draft.in_stock),
         image: imgs[0] || null,
         images: imgs,
+        ...(customSizesPayload ? { sizes: customSizesPayload } : {}),
       });
     }
     return { variants: list };
@@ -271,6 +323,8 @@ export default function ProductFormModal({
           extra: current ? Math.max(0, Number(current.extra) || 0) : 0,
           in_stock: current ? Boolean(current.in_stock) : true,
           images: current?.images || [],
+          useCustomSizes: Boolean(current?.useCustomSizes),
+          sizes: current?.sizes || [],
         };
       }
       return next;
@@ -486,6 +540,8 @@ export default function ProductFormModal({
                   currentProductId={form.id}
                   sectionTypes={activeSectionTypes}
                   allProducts={allProducts}
+                  frameSizesLibrary={frameSizes}
+                  defaultSizeDrafts={sizeDrafts}
                   variantDrafts={variantDrafts}
                   onChangeDrafts={setVariantDrafts}
                   onSelectAll={selectAllSectionVariants}

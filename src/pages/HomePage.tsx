@@ -481,6 +481,7 @@ export default function HomePage() {
                     key={product.id}
                     product={product}
                     productTypes={mugsProductTypes}
+                    selectedTypeId={selectedTypeId}
                     index={index}
                   />
                 ))}

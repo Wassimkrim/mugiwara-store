@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, m } from 'motion/react';
 import { X, ZoomIn } from 'lucide-react';
 import PageShell from '../components/PageShell';
@@ -31,6 +31,7 @@ import { useAppReducedMotion } from '../lib/motion';
 import { useDelayedFlag } from '../lib/useDelayedFlag';
 import {
   getAvailableProductSizes,
+  getDefaultProductSize,
   getOptionImages,
   getOptionPrimaryImage,
   getProductSizeOptions,
@@ -74,6 +75,8 @@ function readCachedProductSnapshot(id?: string): {
 
 export default function ProductDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const requestedTypeId = searchParams.get('type');
   const navigate = useNavigate();
   const { settings, bootSplashActive, openSingleProductOrder, cartIconRef } = useStore();
   const { addToCart } = useCart();
@@ -110,6 +113,7 @@ export default function ProductDetailPage() {
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
 
   const lastInitProductIdRef = React.useRef<string | null>(null);
+  const userSelectedTypeRef = React.useRef(false);
   const showProductSkeleton = useDelayedFlag(!bootSplashActive && loadingProduct, 150);
 
   const applyProductSnapshot = useCallback(
@@ -230,6 +234,7 @@ export default function ProductDetailPage() {
     if (lastRouteIdRef.current !== id) {
       lastRouteIdRef.current = id;
       lastInitProductIdRef.current = null;
+      userSelectedTypeRef.current = false;
       const snap = readCachedProductSnapshot(id);
       applyProductSnapshot({
         product: snap.product,
@@ -266,8 +271,24 @@ export default function ProductDetailPage() {
     [typeOptions]
   );
 
-  const sizeOptions = useMemo(() => getProductSizeOptions(product), [product]);
-  const availableSizeOptions = useMemo(() => getAvailableProductSizes(product), [product]);
+  const showTypesRow = availableTypeOptions.length > 0;
+  const selectedTypeOption = useMemo(
+    () =>
+      showTypesRow
+        ? availableTypeOptions.find((o) => o.productType.id === selectedTypeId) ||
+          availableTypeOptions[0]
+        : null,
+    [showTypesRow, availableTypeOptions, selectedTypeId]
+  );
+
+  const sizeOptions = useMemo(
+    () => getProductSizeOptions(product, selectedTypeOption?.variant),
+    [product, selectedTypeOption]
+  );
+  const availableSizeOptions = useMemo(
+    () => getAvailableProductSizes(product, selectedTypeOption?.variant),
+    [product, selectedTypeOption]
+  );
 
   const productImages = useMemo(() => {
     const raw = Array.isArray(product?.images) ? product.images : [];
@@ -284,16 +305,20 @@ export default function ProductDetailPage() {
 
     setActiveImgIdx(0);
 
-    const firstAvailableType =
-      availableTypeOptions.length > 0 ? availableTypeOptions[0] : null;
-    setSelectedTypeId(firstAvailableType ? firstAvailableType.productType.id : null);
+    const matchedRequestedType = requestedTypeId
+      ? availableTypeOptions.find((o) => o.productType.id === requestedTypeId) || null
+      : null;
+    const initialType =
+      matchedRequestedType ||
+      (availableTypeOptions.length > 0 ? availableTypeOptions[0] : null);
+    setSelectedTypeId(initialType ? initialType.productType.id : null);
 
-    const firstAvailableSize =
-      availableSizeOptions.length > 0 ? availableSizeOptions[0] : null;
-    setSelectedSizeName(firstAvailableSize ? firstAvailableSize.name : null);
+    const initialAvailableSizes = getAvailableProductSizes(product, initialType?.variant);
+    const defaultSize = getDefaultProductSize(initialAvailableSizes);
+    setSelectedSizeName(defaultSize ? defaultSize.name : null);
 
-    const typeImgs = getOptionImages(firstAvailableType?.variant);
-    const sizeImgs = getOptionImages(firstAvailableSize);
+    const typeImgs = getOptionImages(initialType?.variant);
+    const sizeImgs = getOptionImages(defaultSize);
 
     if (typeImgs.length > 0) {
       setActiveGallerySource('type');
@@ -304,21 +329,47 @@ export default function ProductDetailPage() {
     }
 
     trackProductEvent(pid, 'view');
-  }, [product?.id, availableTypeOptions, availableSizeOptions]);
+  }, [product, availableTypeOptions, requestedTypeId]);
 
-  // If productTypes load after product on initial mount, select first available type cleanly
   useEffect(() => {
-    if (availableTypeOptions.length === 0) return;
-    if (selectedTypeId && availableTypeOptions.some((o) => o.productType.id === selectedTypeId)) {
+    if (availableSizeOptions.length === 0) return;
+    if (selectedSizeName && availableSizeOptions.some((s) => s.name === selectedSizeName)) {
       return;
     }
-    const firstType = availableTypeOptions[0];
-    setSelectedTypeId(firstType.productType.id);
-    if (getOptionImages(firstType.variant).length > 0 && activeGallerySource === 'product') {
+    const defaultSize = getDefaultProductSize(availableSizeOptions);
+    if (defaultSize) {
+      setSelectedSizeName(defaultSize.name);
+    }
+  }, [product?.id, availableSizeOptions, selectedSizeName]);
+
+  useEffect(() => {
+    userSelectedTypeRef.current = false;
+  }, [id, requestedTypeId]);
+
+  // If productTypes load after product on initial mount, select requested (or first available) type cleanly
+  useEffect(() => {
+    if (availableTypeOptions.length === 0) return;
+    const matchedRequestedType =
+      !userSelectedTypeRef.current && requestedTypeId
+        ? availableTypeOptions.find((o) => o.productType.id === requestedTypeId) || null
+        : null;
+    if (
+      selectedTypeId &&
+      availableTypeOptions.some((o) => o.productType.id === selectedTypeId) &&
+      (!matchedRequestedType || selectedTypeId === matchedRequestedType.productType.id)
+    ) {
+      return;
+    }
+    const chosenType = matchedRequestedType || availableTypeOptions[0];
+    setSelectedTypeId(chosenType.productType.id);
+    if (
+      getOptionImages(chosenType.variant).length > 0 &&
+      (matchedRequestedType !== null || activeGallerySource === 'product')
+    ) {
       setActiveGallerySource('type');
       setActiveImgIdx(0);
     }
-  }, [product?.id, availableTypeOptions, selectedTypeId, activeGallerySource]);
+  }, [product?.id, availableTypeOptions, selectedTypeId, activeGallerySource, requestedTypeId]);
 
   useEffect(() => {
     const urls = new Set<string>();
@@ -328,6 +379,13 @@ export default function ProductDetailPage() {
     for (const opt of typeOptions) {
       for (const u of getOptionImages(opt.variant)) {
         urls.add(u);
+      }
+      if (Array.isArray(opt.variant?.sizes)) {
+        for (const sz of opt.variant.sizes) {
+          for (const u of getOptionImages(sz)) {
+            urls.add(u);
+          }
+        }
       }
     }
     for (const sz of sizeOptions) {
@@ -354,16 +412,6 @@ export default function ProductDetailPage() {
     currencyLabel: settings.currency_label,
     fallbackImage: settings.logo_url,
   });
-
-  const showTypesRow = availableTypeOptions.length > 0;
-  const selectedTypeOption = useMemo(
-    () =>
-      showTypesRow
-        ? availableTypeOptions.find((o) => o.productType.id === selectedTypeId) ||
-          availableTypeOptions[0]
-        : null,
-    [showTypesRow, availableTypeOptions, selectedTypeId]
-  );
 
   const showSizesRow = sizeOptions.length > 0;
   const selectedSizeOption = useMemo(
@@ -657,12 +705,19 @@ export default function ProductDetailPage() {
             availableTypeCount={availableTypeOptions.length}
             selectedTypeId={selectedTypeOption?.productType.id || null}
             onSelectType={(opt) => {
+              userSelectedTypeRef.current = true;
               setSelectedTypeId(opt.productType.id);
+              const nextSizes = getAvailableProductSizes(product, opt.variant);
+              const keepCurrentSize =
+                selectedSizeName && nextSizes.find((s) => s.name === selectedSizeName);
+              const nextSizeObj = keepCurrentSize || getDefaultProductSize(nextSizes);
+              setSelectedSizeName(nextSizeObj ? nextSizeObj.name : null);
               setActiveImgIdx(0);
               const imgs = getOptionImages(opt.variant);
+              const nextSizeImgs = getOptionImages(nextSizeObj);
               if (imgs.length > 0) {
                 setActiveGallerySource('type');
-              } else if (selectedSizeImages.length > 0) {
+              } else if (nextSizeImgs.length > 0) {
                 setActiveGallerySource('size');
               } else {
                 setActiveGallerySource('product');
@@ -672,6 +727,7 @@ export default function ProductDetailPage() {
             sizeOptions={sizeOptions}
             availableSizeCount={availableSizeOptions.length}
             selectedSizeName={selectedSizeOption?.name || null}
+            currency={currency}
             onSelectSize={(sz) => {
               setSelectedSizeName(sz.name);
               setActiveImgIdx(0);

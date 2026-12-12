@@ -9,7 +9,9 @@ import { prefetchProduct } from '../lib/prefetch';
 import {
   getAvailableProductSizes,
   getAvailableProductVariants,
+  getDefaultProductSize,
   getOptionPrimaryImage,
+  getProductVariants,
 } from '../lib/variants';
 import { getCachedSectionProductTypes } from '../services/products';
 import HexImage from './puzzle/HexImage';
@@ -17,6 +19,7 @@ import HexImage from './puzzle/HexImage';
 interface ProductCardProps {
   product: Product;
   productTypes?: ProductType[];
+  selectedTypeId?: string | null;
   index?: number;
 }
 
@@ -28,6 +31,7 @@ export function computeDiscountPercent(price: number, oldPrice: number | null): 
 export default function ProductCard({
   product,
   productTypes,
+  selectedTypeId = null,
   index = 0,
 }: ProductCardProps) {
   const { addToCart } = useCart();
@@ -35,23 +39,43 @@ export default function ProductCard({
   const imgBoxRef = useRef<HTMLDivElement | null>(null);
   const [plusRotated, setPlusRotated] = useState(false);
 
+  const resolvedTypes = productTypes ?? getCachedSectionProductTypes(product.section);
+  const availableVariants = getAvailableProductVariants(product, resolvedTypes);
+  const selectedVariant = selectedTypeId
+    ? getProductVariants(product).find((v) => v.type_id === selectedTypeId) || null
+    : null;
+  const selectedVariantImg = selectedVariant ? getOptionPrimaryImage(selectedVariant) : undefined;
+  const rawMainImage = selectedVariantImg || product.images?.[0] || '';
+  const sizeLookupVariant =
+    selectedVariant ||
+    ((!Array.isArray(product.sizes) || product.sizes.length === 0) && availableVariants.length > 0
+      ? availableVariants[0].variant
+      : null);
+  const availableSizes = getAvailableProductSizes(product, sizeLookupVariant);
+  const defaultSize = getDefaultProductSize(availableSizes);
+  const typeExtra = selectedVariant ? Math.max(0, Number(selectedVariant.extra) || 0) : 0;
+  const sizeExtra = defaultSize ? Math.max(0, Number(defaultSize.extra) || 0) : 0;
+  const displayedPrice = product.price + typeExtra + sizeExtra;
   const discount = computeDiscountPercent(product.price, product.old_price);
   const currency = settings.currency_label || 'DA';
-  const mainImage = optimizeStorageUrl(product.images?.[0] || '', { width: 500, quality: 78 });
-  const resolvedTypes = productTypes ?? getCachedSectionProductTypes(product.section);
+  const mainImage = optimizeStorageUrl(rawMainImage, { width: 500, quality: 78 });
+  const productHref = selectedTypeId
+    ? `/product/${product.id}?type=${encodeURIComponent(selectedTypeId)}`
+    : `/product/${product.id}`;
 
   const handleAdd = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     if (!product.in_stock) return;
 
-    // Pick default variant if any
-    const availableVariants = getAvailableProductVariants(product, resolvedTypes);
-    const defaultVariant = availableVariants.length > 0 ? availableVariants[0] : null;
-
-    // Pick default size if any
-    const availableSizes = getAvailableProductSizes(product);
-    const defaultSize = availableSizes.length > 0 ? availableSizes[0] : null;
+    // Pick selected type variant if active & available, otherwise default variant
+    const matchingSelectedVariant = selectedTypeId
+      ? availableVariants.find((v) => v.productType.id === selectedTypeId) || null
+      : null;
+    const defaultVariant =
+      matchingSelectedVariant || (availableVariants.length > 0 ? availableVariants[0] : null);
+    const variantAvailableSizes = getAvailableProductSizes(product, defaultVariant?.variant);
+    const cartDefaultSize = getDefaultProductSize(variantAvailableSizes);
 
     setPlusRotated(true);
     addToCart(
@@ -68,13 +92,14 @@ export default function ProductCard({
             image: getOptionPrimaryImage(defaultVariant.variant),
           }
         : undefined,
-      defaultSize
+      cartDefaultSize
         ? {
-            name: defaultSize.name,
-            extra: defaultSize.extra,
-            image: getOptionPrimaryImage(defaultSize),
+            name: cartDefaultSize.name,
+            extra: cartDefaultSize.extra,
+            image: getOptionPrimaryImage(cartDefaultSize),
           }
-        : undefined
+        : undefined,
+      rawMainImage || undefined
     );
     window.setTimeout(() => setPlusRotated(false), 350);
   };
@@ -108,7 +133,7 @@ export default function ProductCard({
         >
           {isPuzzle ? (
             <Link
-              to={`/product/${product.id}`}
+              to={productHref}
               onMouseEnter={() => prefetchProduct(product.id)}
               onTouchStart={() => prefetchProduct(product.id)}
               className="flex w-[82%] mx-auto items-center justify-center overflow-visible focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
@@ -122,7 +147,7 @@ export default function ProductCard({
             </Link>
           ) : (
             <Link
-              to={`/product/${product.id}`}
+              to={productHref}
               onMouseEnter={() => prefetchProduct(product.id)}
               onTouchStart={() => prefetchProduct(product.id)}
               className="block h-full w-full focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
@@ -187,7 +212,7 @@ export default function ProductCard({
 
         {/* Product Name (small, bold, uppercase, blue #00A3E0) + Price (black) */}
         <Link
-          to={`/product/${product.id}`}
+          to={productHref}
           onMouseEnter={() => prefetchProduct(product.id)}
           onTouchStart={() => prefetchProduct(product.id)}
           className="block mt-1.5 px-0.5 pb-0.5 focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
@@ -200,7 +225,7 @@ export default function ProductCard({
             {product.name}
           </h3>
           <p className="font-latin text-[15px] sm:text-[17px] font-extrabold text-black leading-tight mt-1 tabular-nums min-h-[21px]">
-            {product.price} {currency}
+            {displayedPrice} {currency}
           </p>
         </Link>
       </div>
