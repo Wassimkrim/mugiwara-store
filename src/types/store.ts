@@ -101,6 +101,7 @@ export interface ProductVariant {
   in_stock: boolean;
   image?: string | null;
   images?: string[];
+  sizes?: ProductSizeOption[];
 }
 
 export interface ProductSizeOption {
@@ -246,6 +247,55 @@ export interface Order {
   created_at: string;
 }
 
+export interface WhatsappOrderSettings {
+  enabled: boolean;
+  auto_open: boolean;
+  title: string;
+}
+
+export interface OrderSummaryItemData {
+  kind?: 'product' | 'puzzle' | string;
+  product_id?: string;
+  name?: string;
+  product_name?: string;
+  qty?: number;
+  price?: number;
+  unit_price?: number;
+  line_total?: number;
+  final_total?: number;
+  type_name?: string;
+  size?: string;
+  color?: string;
+  color_ar?: string;
+  cells?: PuzzleCell[];
+  cell_count?: number;
+  custom_count?: number;
+  tier_percent?: number;
+  discount_percent?: number;
+  puzzle_summary?: PuzzleSummary;
+}
+
+export interface OrderSummaryData {
+  order_number: string;
+  customer_name: string;
+  phone: string;
+  wilaya_code: number;
+  wilaya_name: string;
+  commune: string;
+  address: string;
+  delivery_type: DeliveryType;
+  desk_name?: string | null;
+  notes?: string | null;
+  items: OrderSummaryItemData[];
+  subtotal: number;
+  discount: number;
+  coupon_code?: string | null;
+  delivery_fee: number;
+  total: number;
+  is_custom: boolean;
+  custom_count: number;
+}
+
 export interface SingleFontConfig {
   family: string;
   weight: number;
@@ -333,6 +383,7 @@ export interface StoreSettings {
   zr_offices?: ZrOffice[];
   hide_products_without_image?: boolean;
   telegram_notifications_enabled?: boolean;
+  whatsapp_order?: WhatsappOrderSettings;
   interface_texts: {
     categories_title: string;
     products_title: string;

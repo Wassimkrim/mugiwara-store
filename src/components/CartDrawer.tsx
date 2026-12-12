@@ -10,7 +10,7 @@ import { fetchProductsByIds } from '../services/products';
 import type { Product } from '../types/store';
 import PuzzleMiniPreview from './puzzle/PuzzleMiniPreview';
 import { calculatePuzzlePricing } from './puzzle/puzzleLayout';
-import { getOptionPrimaryImage } from '../lib/variants';
+import { getOptionPrimaryImage, getProductSizeOptions } from '../lib/variants';
 
 export default function CartDrawer() {
   const navigate = useNavigate();
@@ -115,7 +115,9 @@ export default function CartDrawer() {
         const sizeImg =
           item.size_image ||
           (item.size
-            ? getOptionPrimaryImage(item.product.sizes?.find((s) => s.name === item.size))
+            ? getOptionPrimaryImage(
+                getProductSizeOptions(item.product, item.type_id).find((s) => s.name === item.size)
+              )
             : undefined);
         const variantImg =
           item.type_image ||
@@ -281,7 +283,9 @@ export default function CartDrawer() {
                   const sizeImg =
                     size_image ||
                     (size
-                      ? getOptionPrimaryImage(product.sizes?.find((s) => s.name === size))
+                      ? getOptionPrimaryImage(
+                          getProductSizeOptions(product, type_id).find((s) => s.name === size)
+                        )
                       : undefined);
                   const variantImg =
                     type_image ||

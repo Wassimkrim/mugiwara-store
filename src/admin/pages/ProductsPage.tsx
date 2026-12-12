@@ -141,9 +141,19 @@ export default function ProductsPage({
       if (s.trim()) set.add(s.trim());
     }
     for (const p of products) {
-      if (p.section === activeSection && Array.isArray(p.sizes)) {
+      if (p.section !== activeSection) continue;
+      if (Array.isArray(p.sizes)) {
         for (const sz of p.sizes) {
           if (sz?.name?.trim()) set.add(sz.name.trim());
+        }
+      }
+      if (Array.isArray(p.variants)) {
+        for (const v of p.variants) {
+          if (Array.isArray(v?.sizes)) {
+            for (const sz of v.sizes) {
+              if (sz?.name?.trim()) set.add(sz.name.trim());
+            }
+          }
         }
       }
     }
@@ -640,13 +650,22 @@ export default function ProductsPage({
                 const pt = productTypes.find(
                   (t) => t.id === v.type_id && t.section === p.section
                 );
-                return pt ? { ...v, name: pt.name } : null;
+                return pt
+                  ? {
+                      ...v,
+                      name: pt.name,
+                      sizesCount: Array.isArray(v.sizes)
+                        ? v.sizes.filter((s) => s && s.name?.trim()).length
+                        : 0,
+                    }
+                  : null;
               })
               .filter(Boolean) as Array<{
               type_id: string;
               extra: number;
               in_stock: boolean;
               name: string;
+              sizesCount: number;
             }>;
 
             const productSizeChips = Array.isArray(p.sizes)
@@ -708,14 +727,21 @@ export default function ProductsPage({
                           <span
                             key={chip.type_id}
                             dir="ltr"
-                            className={`inline-flex items-center rounded-full px-2 py-0.5 font-latin text-[9.5px] uppercase ${
+                            className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-latin text-[9.5px] uppercase ${
                               chip.in_stock !== false
                                 ? 'bg-[#EBF7FD] text-[#1B5870] border border-[#8ED8F8]/60'
                                 : 'bg-slate-100 text-slate-400 line-through border border-slate-200'
                             }`}
                           >
-                            {chip.name}
-                            {chip.extra > 0 ? ` +${chip.extra}` : ''}
+                            <span>
+                              {chip.name}
+                              {chip.extra > 0 ? ` +${chip.extra}` : ''}
+                            </span>
+                            {chip.sizesCount > 0 && (
+                              <span className="rounded bg-[#00AEEF]/15 px-1 text-[8.5px] text-[#0088C2]">
+                                {chip.sizesCount}S
+                              </span>
+                            )}
                           </span>
                         ))}
                       </div>

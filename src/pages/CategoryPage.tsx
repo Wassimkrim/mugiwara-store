@@ -815,6 +815,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
                 key={product.id}
                 product={product}
                 productTypes={sectionProductTypes}
+                selectedTypeId={selectedTypeId}
                 index={targetSection === 'puzzle' ? index + 1 : index}
               />
             ))}

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { Database, Download, Save, Send, Settings as SettingsIcon } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Database, Download, MessageCircle, Save, Send, Settings as SettingsIcon } from 'lucide-react';
 import ImageUploader from '../components/ImageUploader';
 import { useAdminToast } from '../components/Toast';
 import { saveSettingsMap, seedDemoDataToSupabase } from '../../services/adminService';
@@ -8,16 +8,61 @@ import {
   sendTelegramTestMessage,
   type TelegramStatusResult,
 } from '../../services/telegramService';
+import {
+  DEFAULT_WHATSAPP_ORDER_SETTINGS,
+  formatOrderWhatsAppMessage,
+  formatWhatsappDigits,
+  isValidInternationalWhatsapp,
+} from '../../lib/orderMessage';
 import type {
   Category,
   Coupon,
   DeliveryRate,
   HeroSlide,
+  OrderSummaryData,
   Product,
   ProductType,
   SectionItem,
   StoreSettings,
+  WhatsappOrderSettings,
 } from '../../types/store';
+
+const SAMPLE_PREVIEW_ORDER: OrderSummaryData = {
+  order_number: 'MGW-000123',
+  customer_name: 'أمين بن علي',
+  phone: '0550123456',
+  wilaya_code: 16,
+  wilaya_name: 'Alger',
+  commune: 'Bab Ezzouar',
+  address: 'حي 05 جويلية، عمارة 12',
+  delivery_type: 'home',
+  items: [
+    {
+      kind: 'product',
+      name: 'LUFFY GEAR 5 MUG',
+      type_name: 'MUG',
+      color_ar: 'أسود',
+      qty: 2,
+      unit_price: 1500,
+      line_total: 3000,
+    },
+    {
+      kind: 'puzzle',
+      qty: 1,
+      cell_count: 6,
+      custom_count: 2,
+      tier_percent: 10,
+      line_total: 2700,
+    },
+  ],
+  subtotal: 5700,
+  discount: 500,
+  coupon_code: 'MUGI500',
+  delivery_fee: 500,
+  total: 5700,
+  is_custom: false,
+  custom_count: 2,
+};
 
 interface SettingsPageProps {
   settings: StoreSettings;
@@ -43,12 +88,39 @@ export default function SettingsPage({
     ...settings,
     hide_products_without_image: settings.hide_products_without_image !== false,
     telegram_notifications_enabled: settings.telegram_notifications_enabled !== false,
+    whatsapp_order: {
+      enabled: settings.whatsapp_order?.enabled !== false,
+      auto_open:
+        settings.whatsapp_order?.auto_open ?? DEFAULT_WHATSAPP_ORDER_SETTINGS.auto_open,
+      title: settings.whatsapp_order?.title?.trim() || DEFAULT_WHATSAPP_ORDER_SETTINGS.title,
+    },
   }));
+  const [waError, setWaError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [tgStatus, setTgStatus] = useState<TelegramStatusResult | null>(null);
   const [tgLoading, setTgLoading] = useState(false);
   const [tgTesting, setTgTesting] = useState(false);
+
+  const waOrder: WhatsappOrderSettings = form.whatsapp_order ?? {
+    ...DEFAULT_WHATSAPP_ORDER_SETTINGS,
+  };
+  const waCleanTrimmed = (form.whatsapp || '').trim();
+  const waSuggestedIntl =
+    waCleanTrimmed && !isValidInternationalWhatsapp(waCleanTrimmed)
+      ? formatWhatsappDigits(waCleanTrimmed)
+      : '';
+
+  const previewMessage = useMemo(
+    () =>
+      formatOrderWhatsAppMessage(SAMPLE_PREVIEW_ORDER, {
+        storeName: form.store_name,
+        title: waOrder.title,
+        currency: form.currency_label || 'DA',
+        whatsappNumber: waCleanTrimmed || '213771288461',
+      }),
+    [form.store_name, form.currency_label, waCleanTrimmed, waOrder.title]
+  );
 
   const loadTelegramStatus = async () => {
     setTgLoading(true);
@@ -80,9 +152,26 @@ export default function SettingsPage({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (waCleanTrimmed && !isValidInternationalWhatsapp(waCleanTrimmed)) {
+      const msg = 'رقم الواتساب يجب أن يكون بصيغة دولية أرقام فقط بدون + (مثال: 213771288461)';
+      setWaError(msg);
+      showToast('error', msg);
+      return;
+    }
+    setWaError(null);
     setSaving(true);
     try {
-      await saveSettingsMap(form);
+      const payload: StoreSettings = {
+        ...form,
+        whatsapp: waCleanTrimmed,
+        whatsapp_order: {
+          enabled: waOrder.enabled !== false,
+          auto_open: Boolean(waOrder.auto_open),
+          title: (waOrder.title || '').trim() || DEFAULT_WHATSAPP_ORDER_SETTINGS.title,
+        },
+      };
+      await saveSettingsMap(payload);
+      setForm(payload);
       await onRefresh();
       showToast('success', 'تم حفظ الإعدادات العامة للمتجر');
     } catch {
@@ -243,6 +332,139 @@ export default function SettingsPage({
           }
           className="h-5 w-5 accent-[#00AEEF] cursor-pointer shrink-0"
         />
+      </div>
+
+      {/* Order WhatsApp Integration */}
+      <div className="rounded-2xl bg-white border border-slate-200 p-4 space-y-4">
+        <div className="flex items-center gap-2">
+          <MessageCircle className="h-5 w-5 text-[#2DBE3C]" />
+          <h3 className="font-arabic text-base font-bold text-[#1B5870]">واتساب الطلبات</h3>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <label className="block font-arabic text-xs text-slate-600 mb-1">
+              رقم واتساب المتجر (صيغة دولية أرقام فقط)
+            </label>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                dir="ltr"
+                inputMode="numeric"
+                value={form.whatsapp || ''}
+                onChange={(e) => {
+                  const digitsOnly = e.target.value.replace(/\D/g, '');
+                  setForm({ ...form, whatsapp: digitsOnly });
+                  if (waError && isValidInternationalWhatsapp(digitsOnly)) {
+                    setWaError(null);
+                  }
+                }}
+                placeholder="213771288461"
+                className={`w-full rounded-xl border px-3 py-2 font-latin text-sm ${
+                  waError || (waCleanTrimmed && !isValidInternationalWhatsapp(waCleanTrimmed))
+                    ? 'border-red-300 bg-red-50/40'
+                    : 'border-slate-200'
+                }`}
+              />
+              {waSuggestedIntl && isValidInternationalWhatsapp(waSuggestedIntl) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm({ ...form, whatsapp: waSuggestedIntl });
+                    setWaError(null);
+                  }}
+                  className="shrink-0 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 font-arabic text-xs text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                >
+                  تحويل إلى {waSuggestedIntl}
+                </button>
+              )}
+            </div>
+            <p className="font-arabic text-[11px] text-slate-500 mt-1">
+              مثال: <span dir="ltr" className="font-latin">213771288461</span> (أرقام دولية فقط بدون + أو فراغات، أو اتركه فارغاً لإخفاء الزر).
+            </p>
+            {(waError || (waCleanTrimmed && !isValidInternationalWhatsapp(waCleanTrimmed))) && (
+              <p className="font-arabic text-[11px] text-red-600 mt-1">
+                {waError || 'يرجى إدخال صيغة دولية صحيحة بأرقام فقط (مثال: 213771288461)'}
+              </p>
+            )}
+          </div>
+
+          <div>
+            <label className="block font-arabic text-xs text-slate-600 mb-1">
+              عنوان الرسالة
+            </label>
+            <input
+              type="text"
+              value={waOrder.title}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  whatsapp_order: { ...waOrder, title: e.target.value },
+                })
+              }
+              placeholder="طلب جديد"
+              className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 cursor-pointer">
+            <div>
+              <p className="font-arabic text-xs font-bold text-[#1B5870]">
+                إظهار زر واتساب بعد الطلب
+              </p>
+              <p className="font-arabic text-[11px] text-slate-500">
+                يعرض للزبون زر إرسال تفاصيل الطلب لواتساب المتجر بعد التسجيل.
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={waOrder.enabled !== false}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  whatsapp_order: { ...waOrder, enabled: e.target.checked },
+                })
+              }
+              className="h-5 w-5 accent-[#2DBE3C] cursor-pointer shrink-0"
+            />
+          </label>
+
+          <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 cursor-pointer">
+            <div>
+              <p className="font-arabic text-xs font-bold text-[#1B5870]">
+                فتح واتساب تلقائياً
+              </p>
+              <p className="font-arabic text-[11px] text-slate-500">
+                محاولة فتح محادثة واتساب تلقائياً بعد تأكيد الطلب (مع بقاء الزر ظاهراً).
+              </p>
+            </div>
+            <input
+              type="checkbox"
+              checked={Boolean(waOrder.auto_open)}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  whatsapp_order: { ...waOrder, auto_open: e.target.checked },
+                })
+              }
+              className="h-5 w-5 accent-[#2DBE3C] cursor-pointer shrink-0"
+            />
+          </label>
+        </div>
+
+        <div className="rounded-xl bg-[#F4FAFD] border border-[#C8EAF9] p-3 space-y-2">
+          <p className="font-arabic text-xs font-bold text-[#1B5870]">
+            معاينة الرسالة التلقائية (طلب تجريبي):
+          </p>
+          <pre
+            dir="rtl"
+            className="whitespace-pre-wrap font-arabic text-xs leading-relaxed text-slate-800 bg-white rounded-xl border border-slate-200 p-3 max-h-72 overflow-y-auto"
+          >
+            {previewMessage}
+          </pre>
+        </div>
       </div>
 
       {/* Telegram Notifications */}

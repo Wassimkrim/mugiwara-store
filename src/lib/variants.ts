@@ -97,11 +97,9 @@ export function getAvailableProductVariants(
 export const getMugTypeOptions = getProductTypeOptions;
 export const getAvailableMugVariants = getAvailableProductVariants;
 
-export function getProductSizeOptions(
-  product: Pick<Product, 'section' | 'sizes'> | undefined | null
-): ProductSizeOption[] {
-  if (!product || !Array.isArray(product.sizes)) return [];
-  return product.sizes
+function normalizeSizeOptions(rawSizes?: ProductSizeOption[] | null): ProductSizeOption[] {
+  if (!Array.isArray(rawSizes)) return [];
+  return rawSizes
     .filter((s) => Boolean(s && typeof s.name === 'string' && s.name.trim()))
     .map((s) => {
       const imgs = getOptionImages(s);
@@ -112,13 +110,58 @@ export function getProductSizeOptions(
         image: imgs[0] || null,
         images: imgs,
       };
-    });
+    })
+    .sort((a, b) => a.extra - b.extra);
+}
+
+function resolveVariantForSizes(
+  product: Pick<Product, 'variants'> | undefined | null,
+  variantOrTypeId?: ProductVariant | string | null
+): ProductVariant | null {
+  if (!variantOrTypeId) return null;
+  if (typeof variantOrTypeId === 'string') {
+    return getProductVariants(product).find((v) => v.type_id === variantOrTypeId) || null;
+  }
+  return variantOrTypeId;
+}
+
+export function getProductSizeOptions(
+  product: Pick<Product, 'section' | 'sizes' | 'variants'> | undefined | null,
+  variantOrTypeId?: ProductVariant | string | null
+): ProductSizeOption[] {
+  if (!product) return [];
+  const variant = resolveVariantForSizes(product, variantOrTypeId);
+  if (variant && Array.isArray(variant.sizes)) {
+    const customSizes = normalizeSizeOptions(variant.sizes);
+    if (customSizes.length > 0) {
+      return customSizes;
+    }
+  }
+  return normalizeSizeOptions(product.sizes);
 }
 
 export function getAvailableProductSizes(
-  product: Pick<Product, 'section' | 'sizes'> | undefined | null
+  product: Pick<Product, 'section' | 'sizes' | 'variants'> | undefined | null,
+  variantOrTypeId?: ProductVariant | string | null
 ): ProductSizeOption[] {
-  return getProductSizeOptions(product).filter((s) => s.in_stock !== false);
+  return getProductSizeOptions(product, variantOrTypeId).filter((s) => s.in_stock !== false);
+}
+
+export function getDefaultProductSize(
+  availableSizes: ProductSizeOption[]
+): ProductSizeOption | null {
+  if (!Array.isArray(availableSizes) || availableSizes.length === 0) return null;
+  let best = availableSizes[0];
+  let bestExtra = Math.max(0, Number(best.extra) || 0);
+  for (let i = 1; i < availableSizes.length; i += 1) {
+    const candidate = availableSizes[i];
+    const candidateExtra = Math.max(0, Number(candidate.extra) || 0);
+    if (candidateExtra < bestExtra) {
+      best = candidate;
+      bestExtra = candidateExtra;
+    }
+  }
+  return best;
 }
 
 export function productMatchesTypeFilter(
@@ -131,10 +174,15 @@ export function productMatchesTypeFilter(
 }
 
 export function productMatchesSizeFilter(
-  product: Pick<Product, 'section' | 'sizes'>,
+  product: Pick<Product, 'section' | 'sizes' | 'variants'>,
   sizeName: string
 ): boolean {
   if (!sizeName) return true;
   const target = sizeName.trim().toLowerCase();
-  return getProductSizeOptions(product).some((s) => s.name.toLowerCase() === target);
+  if (getProductSizeOptions(product).some((s) => s.name.toLowerCase() === target)) {
+    return true;
+  }
+  return getProductVariants(product).some((v) =>
+    normalizeSizeOptions(v.sizes).some((s) => s.name.toLowerCase() === target)
+  );
 }
