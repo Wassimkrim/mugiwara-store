@@ -14,6 +14,11 @@ import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
 import { useStore } from '../context/StoreContext';
 import { validateDesignImageFile } from '../services/designUpload';
+import { buildWhatsappOrderUrl, formatWhatsappDigits } from '../lib/orderMessage';
+import {
+  preparePngFilesFromUrls,
+  shareImagesAndTextToWhatsapp,
+} from '../lib/whatsappShare';
 import { getCanonicalUrl, usePageSeo } from '../lib/seo';
 
 const CUSTOM_TYPES = [
@@ -29,26 +34,23 @@ interface SelectedDesignImage {
   previewUrl: string;
 }
 
-function normalizeWhatsappNumber(raw: string): string {
-  const digits = (raw || '').replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('0') && digits.length === 10) {
-    return `213${digits.slice(1)}`;
-  }
-  return digits;
-}
-
 export default function CustomOrderPage() {
   const { settings } = useStore();
   const [itemType, setItemType] = useState('mug');
   const [selectedSize, setSelectedSize] = useState('');
   const [quantity, setQuantity] = useState(1);
   const [selectedImages, setSelectedImages] = useState<SelectedDesignImage[]>([]);
+  const [preparedFiles, setPreparedFiles] = useState<File[]>([]);
+  const [shareStatus, setShareStatus] = useState<{
+    text: string;
+    tone: 'ok' | 'info';
+    showDirectWaLink?: boolean;
+  } | null>(null);
   const [validationError, setValidationError] = useState<string | null>(null);
   const previewUrlsRef = useRef<Set<string>>(new Set());
 
   const storeName = settings.store_name || 'MUGIWARA STORE';
-  const waClean = normalizeWhatsappNumber(settings.whatsapp || '');
+  const waClean = formatWhatsappDigits(settings.whatsapp || '');
   const frameSizes = useMemo(
     () => (settings.frame_sizes || []).map((s) => s.trim()).filter(Boolean),
     [settings.frame_sizes]
@@ -129,17 +131,88 @@ export default function CustomOrderPage() {
     });
   };
 
-  const waFallbackUrl = useMemo(() => {
-    if (!waClean) return '';
+  const selectedImageUrlsKey = useMemo(
+    () => selectedImages.map((it) => it.previewUrl).filter(Boolean).join('|'),
+    [selectedImages]
+  );
+
+  useEffect(() => {
+    setShareStatus(null);
+    if (!selectedImageUrlsKey) {
+      setPreparedFiles([]);
+      return;
+    }
+    let active = true;
+    const urls = selectedImageUrlsKey.split('|').filter(Boolean);
+    preparePngFilesFromUrls(urls, 'custom-design').then((files) => {
+      if (active) setPreparedFiles(files);
+    });
+    return () => {
+      active = false;
+    };
+  }, [selectedImageUrlsKey]);
+
+  const waMessage = useMemo(() => {
     const lines = [
       `مرحباً ${storeName}، أريد طلباً مخصصاً عبر واتساب:`,
       `• نوع المنتج: ${selectedType.labelAr}`,
       ...(itemType === 'poster' && effectiveSize ? [`• المقاس: ${effectiveSize}`] : []),
       `• الكمية: ${quantity}`,
-      `• عدد الصور المختارة: ${selectedImages.length} (سأرسلها لكم هنا مباشرة في المحادثة).`,
+      `• عدد الصور المختارة: ${selectedImages.length}`,
     ];
-    return `https://wa.me/${waClean}?text=${encodeURIComponent(lines.join('\n'))}`;
-  }, [waClean, storeName, selectedType.labelAr, itemType, effectiveSize, quantity, selectedImages.length]);
+    return lines.join('\n');
+  }, [storeName, selectedType.labelAr, itemType, effectiveSize, quantity, selectedImages.length]);
+
+  const waFallbackUrl = useMemo(() => {
+    if (!waClean) return '';
+    return buildWhatsappOrderUrl(waClean, waMessage);
+  }, [waClean, waMessage]);
+
+  const handleSendWhatsapp = () => {
+    if (!waClean || selectedImages.length === 0) return;
+    setShareStatus(null);
+    void shareImagesAndTextToWhatsapp({
+      waNumberDigits: waClean,
+      text: waMessage,
+      files: preparedFiles,
+    }).then((res) => {
+      if (res.method === 'native_share') {
+        setShareStatus({
+          tone: 'ok',
+          text: 'تم تجهيز الصور وتفاصيل الطلب في واتساب — اضغط إرسال داخل المحادثة.',
+          showDirectWaLink: true,
+        });
+      } else if (res.method === 'clipboard_and_wa') {
+        setShareStatus({
+          tone: 'ok',
+          text: res.popupBlocked
+            ? 'تم نسخ الصورة! اضغط على الرابط أدناه لفتح واتساب ثم ألصق الصورة (Ctrl+V).'
+            : 'تم نسخ الصورة وفتح واتساب — ألصق الصورة داخل المحادثة (Ctrl+V) واضغط إرسال.',
+          showDirectWaLink: res.popupBlocked,
+        });
+      } else if (res.method === 'download_and_wa') {
+        setShareStatus({
+          tone: 'ok',
+          text: res.popupBlocked
+            ? 'تم حفظ الصور! اضغط على الرابط أدناه لفتح واتساب ثم أرفق الصور في المحادثة.'
+            : 'تم حفظ الصور وفتح واتساب — أرفق الصور المحفوظة داخل المحادثة واضغط إرسال.',
+          showDirectWaLink: res.popupBlocked,
+        });
+      } else if (res.method === 'cancelled') {
+        setShareStatus({
+          tone: 'info',
+          text: 'يمكنك الضغط مرة أخرى لمشاركة الصور، أو فتح محادثة المتجر مباشرة:',
+          showDirectWaLink: true,
+        });
+      } else if (res.popupBlocked) {
+        setShareStatus({
+          tone: 'info',
+          text: 'المتصفح منع الفتح التلقائي — اضغط أدناه لفتح واتساب:',
+          showDirectWaLink: true,
+        });
+      }
+    });
+  };
 
   return (
     <PageShell mirrorBg>
@@ -328,16 +401,44 @@ export default function CustomOrderPage() {
                 رقم واتساب المتجر غير مضبوط حالياً في الإعدادات.
               </div>
             ) : selectedImages.length > 0 ? (
-              <a
-                href={waFallbackUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="w-full min-h-[52px] flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-[0.98] transition-all"
-                style={{ backgroundColor: 'var(--color-green-accent)' }}
-              >
-                <MessageCircle className="h-5 w-5 shrink-0" />
-                <span>إرسال الصورة عبر واتساب</span>
-              </a>
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={handleSendWhatsapp}
+                  className="w-full min-h-[52px] flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer"
+                  style={{ backgroundColor: 'var(--color-green-accent)' }}
+                >
+                  <MessageCircle className="h-5 w-5 shrink-0" />
+                  <span>
+                    {selectedImages.length > 1
+                      ? 'إرسال الصور والطلب عبر واتساب'
+                      : 'إرسال الصورة والطلب عبر واتساب'}
+                  </span>
+                </button>
+
+                {shareStatus && (
+                  <div
+                    className={`rounded-xl border px-3 py-2 text-center space-y-1.5 ${
+                      shareStatus.tone === 'ok'
+                        ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                        : 'border-[#8ED8F8] bg-[#EBF7FD] text-[#1B5870]'
+                    }`}
+                  >
+                    <p className="font-arabic text-xs">{shareStatus.text}</p>
+                    {shareStatus.showDirectWaLink && (
+                      <a
+                        href={waFallbackUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center justify-center gap-1 rounded-full bg-[#2DBE3C] px-3.5 py-1 font-arabic text-xs text-white hover:brightness-105"
+                      >
+                        <MessageCircle className="h-3.5 w-3.5" />
+                        <span>فتح محادثة المتجر على واتساب</span>
+                      </a>
+                    )}
+                  </div>
+                )}
+              </div>
             ) : (
               <button
                 type="button"
@@ -350,9 +451,9 @@ export default function CustomOrderPage() {
               </button>
             )}
 
-            {waFallbackUrl && (
+            {waFallbackUrl && !shareStatus && (
               <p className="font-arabic text-[11px] text-slate-500 text-center">
-                عند فتح واتساب، قم بإرفاق الصور التي اخترتها وإرسالها مباشرة في المحادثة
+                سيتم إرسال صورتك مع تفاصيل الطلب عبر واتساب
               </p>
             )}
           </div>

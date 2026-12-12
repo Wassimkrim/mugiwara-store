@@ -617,18 +617,18 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
           {visibleCategories.length > 0 && (
             <div
-              className={`relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm min-h-[76px] sm:min-h-[108px] ${
+              className={`relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-1.5 sm:px-5 sm:py-2 backdrop-blur-sm min-h-[76px] sm:min-h-[108px] ${
                 pendingSlug ? 'pointer-events-none' : ''
               }`}
               style={{ backgroundColor: 'var(--color-pill-dark)' }}
             >
               <div
                 ref={catScrollRef}
-                className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar ${
+                className={`flex items-center justify-between lg:justify-around gap-1.5 sm:gap-4 overflow-x-auto no-scrollbar py-1.5 ${
                   canScrollCats ? 'pr-5' : ''
                 }`}
               >
-                {orderedCategories.map((cat) => {
+                {orderedCategories.map((cat, catIdx) => {
                   const isActive = visualSelectedCat?.id === cat.id;
                   return (
                     <m.button
@@ -647,15 +647,20 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
                         targetSection && prefetchCategorySlug(cat.slug, targetSection, cat.id)
                       }
                       onClick={() => handleSelectCategory(cat.slug)}
-                      className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl"
+                      className="shrink-0 flex flex-col items-center cursor-pointer focus-visible:outline-2 focus-visible:outline-white rounded-2xl p-0.5"
                     >
                       <div
-                        className={`h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm transition-[width] duration-200 ${
+                        className={`mgw-cat-float h-[44px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm transition-[width] duration-200 ${
                           isActive
                             ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
                             : 'w-[44px] sm:w-[66px] lg:w-[74px]'
                         }`}
-                        style={{ backgroundColor: 'var(--color-blue-primary)' }}
+                        style={
+                          {
+                            backgroundColor: 'var(--color-blue-primary)',
+                            '--float-delay': `${catIdx * 0.32}s`,
+                          } as React.CSSProperties
+                        }
                       >
                         {cat.image_url ? (
                           <img

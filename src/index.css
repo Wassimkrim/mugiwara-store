@@ -125,36 +125,260 @@ a,
   text-shadow: 0 2px 8px rgba(0, 110, 160, 0.25);
 }
 
-@keyframes subtleGlow {
+/* GPU-composited halo pulse (zero box-shadow repaints) */
+@keyframes mgwHaloPulse {
   0%, 100% {
-    box-shadow: 0 0 0 0 rgba(224, 58, 62, 0.45), 0 6px 18px rgba(224, 58, 62, 0.25);
+    transform: scale3d(1, 1, 1);
+    opacity: 0.7;
   }
-  50% {
-    box-shadow: 0 0 0 8px rgba(224, 58, 62, 0), 0 8px 22px rgba(224, 58, 62, 0.4);
+  55% {
+    transform: scale3d(1.045, 1.24, 1);
+    opacity: 0;
   }
 }
 
 .btn-order-glow {
-  animation: subtleGlow 2.4s ease-in-out infinite;
+  position: relative;
+  isolation: isolate;
+}
+
+.btn-order-glow::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  border: 2px solid rgba(224, 58, 62, 0.55);
+  background: rgba(224, 58, 62, 0.22);
+  pointer-events: none;
+  animation: mgwHaloPulse 2.3s cubic-bezier(0.22, 1, 0.36, 1) infinite;
 }
 
 @keyframes mgwBgDrift {
   0% {
-    transform: scale(1.03) translate3d(-4px, -6px, 0);
+    transform: scale3d(1.04, 1.04, 1) translate3d(-6px, -7px, 0);
   }
   100% {
-    transform: scale(1.03) translate3d(4px, 6px, 0);
+    transform: scale3d(1.04, 1.04, 1) translate3d(6px, 7px, 0);
   }
 }
 
 .mgw-bg-drift {
-  animation: mgwBgDrift 16s ease-in-out infinite alternate;
+  animation: mgwBgDrift 14s ease-in-out infinite alternate;
+}
+
+/* Lightweight ambient floating bubbles/rings in sky backdrop */
+@keyframes mgwBubbleRise {
+  0% {
+    transform: translate3d(0, 106dvh, 0) scale(0.75);
+    opacity: 0;
+  }
+  12% {
+    opacity: var(--bubble-opacity, 0.32);
+  }
+  50% {
+    transform: translate3d(var(--sway-x, 16px), 50dvh, 0) scale(1);
+    opacity: var(--bubble-opacity, 0.32);
+  }
+  88% {
+    opacity: var(--bubble-opacity, 0.25);
+  }
+  100% {
+    transform: translate3d(calc(var(--sway-x, 16px) * -0.5), -14dvh, 0) scale(1.12);
+    opacity: 0;
+  }
+}
+
+.mgw-bubble-rise {
+  animation: mgwBubbleRise var(--bubble-dur, 16s) linear infinite;
+  animation-delay: var(--bubble-delay, 0s);
+}
+
+/* Continuous gentle nautical bob for header store logo */
+@keyframes mgwLogoFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(-1.5deg);
+  }
+  50% {
+    transform: translate3d(0, -3px, 0) rotate(2deg);
+  }
+}
+
+.mgw-logo-float {
+  animation: mgwLogoFloat 4.6s ease-in-out infinite;
+}
+
+/* Sequential diagonal glint sweep across CTAs and featured cards */
+@keyframes mgwShineSweep {
+  0%, 62% {
+    transform: translate3d(-135%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  68% {
+    opacity: 1;
+  }
+  92% {
+    transform: translate3d(235%, 0, 0) skewX(-18deg);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(235%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+.mgw-shine-sweep {
+  position: relative;
+  overflow: hidden;
+}
+
+.mgw-shine-sweep::after {
+  content: '';
+  position: absolute;
+  top: -15%;
+  bottom: -15%;
+  left: 0;
+  width: 42%;
+  pointer-events: none;
+  z-index: 2;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0) 0%,
+    rgba(255, 255, 255, 0.36) 50%,
+    rgba(255, 255, 255, 0) 100%
+  );
+  animation: mgwShineSweep 5.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  animation-delay: var(--shine-delay, 0.8s);
+}
+
+/* Calm continuous Ken Burns zoom on active hero image */
+@keyframes mgwHeroKenBurns {
+  0% {
+    transform: scale3d(1, 1, 1) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale3d(1.045, 1.045, 1) translate3d(0, -1%, 0);
+  }
+}
+
+.mgw-hero-kenburns {
+  animation: mgwHeroKenBurns 11s ease-in-out infinite alternate;
+}
+
+/* Buoyant wave float for category circles */
+@keyframes mgwCatFloat {
+  0%, 100% {
+    transform: translate3d(0, 1.5px, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+.mgw-cat-float {
+  animation: mgwCatFloat 3.6s ease-in-out infinite;
+  animation-delay: var(--float-delay, 0s);
+}
+
+/* Honeycomb levitation for puzzle hexagons */
+@keyframes mgwHexFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotate(0.8deg);
+  }
+}
+
+.mgw-hex-float {
+  animation: mgwHexFloat 4s ease-in-out infinite;
+  animation-delay: var(--float-delay, 0s);
+}
+
+/* Gentle heartbeat on discount badges */
+@keyframes mgwBadgePop {
+  0%, 100% {
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    transform: scale3d(1.07, 1.07, 1);
+  }
+}
+
+.mgw-badge-pop {
+  animation: mgwBadgePop 2.4s ease-in-out infinite;
+}
+
+/* Floating WhatsApp bob + expanding sonar ring */
+@keyframes mgwWaBob {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0);
+  }
+}
+
+@keyframes mgwWaSonar {
+  0% {
+    transform: scale3d(1, 1, 1);
+    opacity: 0.55;
+  }
+  75%, 100% {
+    transform: scale3d(1.44, 1.44, 1);
+    opacity: 0;
+  }
+}
+
+.mgw-wa-bob {
+  animation: mgwWaBob 3.2s ease-in-out infinite;
+}
+
+.mgw-wa-bob::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  border: 2px solid rgba(37, 211, 102, 0.72);
+  pointer-events: none;
+  animation: mgwWaSonar 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* Gentle invite float for Load More pill */
+@keyframes mgwPillFloat {
+  0%, 100% {
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    transform: translate3d(0, -2.5px, 0);
+  }
+}
+
+.mgw-pill-float {
+  animation: mgwPillFloat 3.4s ease-in-out infinite;
+}
+
+/* Pause all continuous animations when tab is hidden or reduced motion is active */
+.mgw-motion-paused *,
+.mgw-motion-paused *::before,
+.mgw-motion-paused *::after {
+  animation-play-state: paused !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .btn-order-glow,
-  .mgw-bg-drift {
-    animation: none;
+  .btn-order-glow::after,
+  .mgw-bg-drift,
+  .mgw-bubble-rise,
+  .mgw-logo-float,
+  .mgw-shine-sweep::after,
+  .mgw-hero-kenburns,
+  .mgw-cat-float,
+  .mgw-hex-float,
+  .mgw-badge-pop,
+  .mgw-wa-bob,
+  .mgw-wa-bob::before,
+  .mgw-pill-float {
+    animation: none !important;
   }
 }
 

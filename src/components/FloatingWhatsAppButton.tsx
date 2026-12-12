@@ -27,7 +27,7 @@ export default function FloatingWhatsAppButton() {
       rel="noreferrer"
       aria-label="تواصل معنا عبر واتساب"
       title="تواصل معنا عبر واتساب"
-      className="fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 flex h-13 w-13 sm:h-14 sm:w-14 items-center justify-center rounded-full border-2 border-white bg-[#25D366] text-white shadow-[0_6px_20px_rgba(37,211,102,0.45)] transition-transform duration-200 hover:scale-[1.07] hover:brightness-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00AEEF]"
+      className="mgw-wa-bob fixed bottom-4 right-4 sm:bottom-6 sm:right-6 z-30 flex h-13 w-13 sm:h-14 sm:w-14 items-center justify-center rounded-full border-2 border-white bg-[#25D366] text-white shadow-[0_6px_20px_rgba(37,211,102,0.45)] transition-transform duration-200 hover:scale-[1.07] hover:brightness-105 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#00AEEF]"
     >
       <svg
         viewBox="0 0 32 32"

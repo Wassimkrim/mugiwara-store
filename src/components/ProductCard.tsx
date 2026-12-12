@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
+import { m } from 'motion/react';
 import type { Product, ProductType } from '../types/store';
 import { useCart } from '../context/CartContext';
 import { useStore } from '../context/StoreContext';
 import { optimizeStorageUrl } from '../lib/media';
+import { useAppReducedMotion } from '../lib/motion';
 import { prefetchProduct } from '../lib/prefetch';
 import {
   getAvailableProductSizes,
@@ -36,6 +38,7 @@ export default function ProductCard({
 }: ProductCardProps) {
   const { addToCart } = useCart();
   const { settings, cartIconRef } = useStore();
+  const prefersReducedMotion = useAppReducedMotion();
   const imgBoxRef = useRef<HTMLDivElement | null>(null);
   const [plusRotated, setPlusRotated] = useState(false);
 
@@ -106,6 +109,7 @@ export default function ProductCard({
 
   const isPoster = product.section === 'poster';
   const isPuzzle = product.section === 'puzzle';
+  const shouldStagger = !prefersReducedMotion && index < 8;
 
   const cardHoverClass = isPoster
     ? 'rounded-[16px] bg-white p-[5px] sm:p-2 border border-white shadow-[0_2px_10px_rgba(27,88,112,0.08)] hover:shadow-[0_12px_28px_rgba(27,88,112,0.26)] hover:border-[#1B5870]/40 transition-all'
@@ -120,7 +124,16 @@ export default function ProductCard({
     : 'h-full w-full object-cover transition-transform duration-300 group-hover:scale-108';
 
   return (
-    <div className="group transition-transform duration-200 hover:-translate-y-[3px]">
+    <m.div
+      initial={shouldStagger ? { opacity: 0, y: 10 } : false}
+      animate={shouldStagger ? { opacity: 1, y: 0 } : undefined}
+      transition={
+        shouldStagger
+          ? { duration: 0.24, delay: index * 0.022, ease: [0.22, 1, 0.36, 1] }
+          : undefined
+      }
+      className="group transition-transform duration-200 hover:-translate-y-[3px] active:scale-[0.97]"
+    >
       <div className={cardHoverClass}>
         {/* Image container (big SVG hexagon at 82% width for puzzle, light gray square for others) */}
         <div
@@ -136,7 +149,8 @@ export default function ProductCard({
               to={productHref}
               onMouseEnter={() => prefetchProduct(product.id)}
               onTouchStart={() => prefetchProduct(product.id)}
-              className="flex w-[82%] mx-auto items-center justify-center overflow-visible focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
+              className="mgw-hex-float flex w-[82%] mx-auto items-center justify-center overflow-visible focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
+              style={{ '--float-delay': `${(index % 4) * 0.65}s` } as React.CSSProperties}
             >
               <HexImage
                 src={mainImage}
@@ -184,7 +198,7 @@ export default function ProductCard({
           {/* Red rectangular discount badge top-right (hidden if no discount) */}
           {discount > 0 && (
             <span
-              className="pointer-events-none absolute top-1.5 right-1.5 rounded-[5px] px-1.5 py-0.5 font-latin text-[10px] sm:text-[11px] leading-none text-white shadow-sm"
+              className="mgw-badge-pop pointer-events-none absolute top-1.5 right-1.5 rounded-[5px] px-1.5 py-0.5 font-latin text-[10px] sm:text-[11px] leading-none text-white shadow-sm"
               style={{ backgroundColor: 'var(--color-red-accent)' }}
             >
               -{discount}%
@@ -229,6 +243,6 @@ export default function ProductCard({
           </p>
         </Link>
       </div>
-    </div>
+    </m.div>
   );
 }

@@ -56,12 +56,6 @@ function PageShellFrame({
   const [tabHidden, setTabHidden] = useState(() =>
     typeof document !== 'undefined' ? document.visibilityState === 'hidden' : false
   );
-  const [isDesktopFinePointer, setIsDesktopFinePointer] = useState(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return false;
-    }
-    return window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)').matches;
-  });
   const location = useLocation();
   const reduced = useAppReducedMotion();
 
@@ -82,21 +76,6 @@ function PageShellFrame({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  useEffect(() => {
-    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
-      return;
-    }
-    const mql = window.matchMedia('(min-width: 1024px) and (hover: hover) and (pointer: fine)');
-    setIsDesktopFinePointer(mql.matches);
-    const onChange = (event: MediaQueryListEvent) => setIsDesktopFinePointer(event.matches);
-    if (typeof mql.addEventListener === 'function') {
-      mql.addEventListener('change', onChange);
-      return () => mql.removeEventListener('change', onChange);
-    }
-    mql.addListener(onChange);
-    return () => mql.removeListener(onChange);
-  }, []);
-
   const bg1 = settings.bg1_url || '/assets/aistudio/BACKGROUND_9x16_part_1_93d9a2b9.jpg';
   const bg2 = settings.bg2_url || bg1;
   const logoUrl = settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp';
@@ -108,11 +87,30 @@ function PageShellFrame({
     { label: 'CONTACT US', to: '/contact' },
   ];
 
-  const shouldDriftBg = !reduced && !tabHidden && isDesktopFinePointer;
+  const animationsPaused = reduced || tabHidden;
+  const shouldDriftBg = !animationsPaused;
+
+  const skyBubbles: Array<{
+    left: string;
+    size: number;
+    dur: string;
+    delay: string;
+    sway: string;
+    opacity: number;
+    isRing?: boolean;
+  }> = [
+    { left: '10%', size: 22, dur: '15s', delay: '-2s', sway: '16px', opacity: 0.32 },
+    { left: '28%', size: 34, dur: '20s', delay: '-9s', sway: '-18px', opacity: 0.24, isRing: true },
+    { left: '54%', size: 16, dur: '13s', delay: '-5s', sway: '14px', opacity: 0.34 },
+    { left: '76%', size: 28, dur: '18s', delay: '-11s', sway: '-14px', opacity: 0.26, isRing: true },
+    { left: '90%', size: 18, dur: '14s', delay: '-7s', sway: '-12px', opacity: 0.3 },
+  ];
 
   return (
     <div
-      className="relative min-h-[100dvh] w-full overflow-x-clip"
+      className={`relative min-h-[100dvh] w-full overflow-x-clip ${
+        animationsPaused ? 'mgw-motion-paused' : ''
+      }`}
       style={{ backgroundColor: 'var(--color-bg-pale)' }}
     >
       {/* Wave Background Layer — Real uploaded background images fading into #C8EAF9 */}
@@ -122,7 +120,7 @@ function PageShellFrame({
         style={{ height: '100dvh' }}
       >
         <div
-          className={`relative w-full h-full scale-[1.03] ${shouldDriftBg ? 'mgw-bg-drift' : ''}`}
+          className={`relative w-full h-full scale-[1.04] ${shouldDriftBg ? 'mgw-bg-drift' : ''}`}
         >
           {/* Mobile background (< 1024px) */}
           <div
@@ -165,6 +163,30 @@ function PageShellFrame({
             }}
           />
         </div>
+
+        {/* Ultra-lightweight ambient ocean bubbles (pure transform + opacity, zero blur) */}
+        {!reduced &&
+          skyBubbles.map((b, idx) => (
+            <span
+              key={idx}
+              className="mgw-bubble-rise absolute top-0 rounded-full"
+              style={
+                {
+                  left: b.left,
+                  width: `${b.size}px`,
+                  height: `${b.size}px`,
+                  backgroundColor: b.isRing ? 'transparent' : 'rgba(255, 255, 255, 0.35)',
+                  border: b.isRing
+                    ? '1.5px solid rgba(255, 255, 255, 0.45)'
+                    : '1px solid rgba(255, 255, 255, 0.45)',
+                  '--bubble-dur': b.dur,
+                  '--bubble-delay': b.delay,
+                  '--sway-x': b.sway,
+                  '--bubble-opacity': b.opacity,
+                } as React.CSSProperties
+              }
+            />
+          ))}
       </div>
 
       {/* Main Content Container */}
@@ -201,7 +223,7 @@ function PageShellFrame({
                       width={56}
                       height={56}
                       fetchPriority="high"
-                      className="h-11 w-11 sm:h-14 sm:w-14 object-contain drop-shadow"
+                      className="mgw-logo-float h-11 w-11 sm:h-14 sm:w-14 object-contain drop-shadow"
                     />
                   </Link>
                 </>
@@ -218,7 +240,7 @@ function PageShellFrame({
                     width={56}
                     height={56}
                     fetchPriority="high"
-                    className="h-10 w-10 sm:h-14 sm:w-14 object-contain drop-shadow"
+                    className="mgw-logo-float h-10 w-10 sm:h-14 sm:w-14 object-contain drop-shadow"
                   />
                 </Link>
               )}
@@ -245,8 +267,15 @@ function PageShellFrame({
                       >
                         {item.label}
                         {isActive && (
-                          <span
+                          <m.span
                             aria-hidden="true"
+                            initial={reduced ? false : { scaleX: 0 }}
+                            animate={{ scaleX: 1 }}
+                            transition={
+                              reduced
+                                ? { duration: 0 }
+                                : { duration: 0.24, ease: [0.22, 1, 0.36, 1] }
+                            }
                             className="absolute bottom-0 left-0 right-0 h-[2px] rounded-full bg-white origin-center"
                           />
                         )}
@@ -269,15 +298,27 @@ function PageShellFrame({
                   }}
                   onClick={() => setIsCartOpen(true)}
                   aria-label="Open shopping cart"
-                  className="relative flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 transition-colors focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
+                  className="relative flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 active:scale-90 transition-all focus-visible:outline-2 focus-visible:outline-white cursor-pointer"
                 >
-                  <ShoppingCart className="h-[18px] w-[18px] sm:h-5 sm:w-5" strokeWidth={2.4} />
+                  <m.span
+                    key={`cart-icon-${badgeBounceKey}`}
+                    initial={false}
+                    animate={
+                      reduced || badgeBounceKey === 0
+                        ? undefined
+                        : { rotate: [0, -14, 10, 0], scale: [1, 1.16, 1] }
+                    }
+                    transition={{ duration: 0.34, ease: [0.22, 1, 0.36, 1] }}
+                    className="flex items-center justify-center"
+                  >
+                    <ShoppingCart className="h-[18px] w-[18px] sm:h-5 sm:w-5" strokeWidth={2.4} />
+                  </m.span>
                   <AnimatePresence mode="popLayout">
                     {totalCount > 0 && (
                       <m.span
                         key={`${badgeBounceKey}-${totalCount}`}
                         initial={reduced ? { opacity: 0 } : { scale: 0.5, opacity: 0 }}
-                        animate={reduced ? { opacity: 1 } : { scale: [0.65, 1.2, 1], opacity: 1 }}
+                        animate={reduced ? { opacity: 1 } : { scale: [0.65, 1.24, 1], opacity: 1 }}
                         exit={{ opacity: 0 }}
                         transition={
                           reduced
@@ -310,15 +351,17 @@ function PageShellFrame({
               x: dot.startX - 16,
               y: dot.startY - 16,
               scale: 1,
+              rotate: 0,
               opacity: 1,
             }}
             animate={{
               x: dot.endX - 10,
               y: dot.endY - 10,
-              scale: 0.35,
-              opacity: 0.2,
+              scale: [1, 1.32, 0.35],
+              rotate: [0, 14, -8],
+              opacity: [1, 0.95, 0.2],
             }}
-            transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: 0.54, ease: [0.22, 1, 0.36, 1] }}
             className="fixed top-0 left-0 h-8 w-8 rounded-full overflow-hidden border-2 border-white shadow-lg bg-[#00AEEF]"
           >
             {dot.imageUrl && (

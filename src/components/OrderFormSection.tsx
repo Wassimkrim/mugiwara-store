@@ -34,6 +34,11 @@ import {
   formatWhatsappDigits,
   hasOrderCustomerImages,
 } from '../lib/orderMessage';
+import { getDesignPreviewUrl } from '../services/designUpload';
+import {
+  preparePngFilesFromUrls,
+  shareImagesAndTextToWhatsapp,
+} from '../lib/whatsappShare';
 import type {
   DeliveryRate,
   DeliveryType,
@@ -109,8 +114,15 @@ export default function OrderFormSection({
   const [completedOrder, setCompletedOrder] = useState<{
     summary: OrderSummaryData;
     usedFallback: boolean;
+    imagePreviewUrls: string[];
   } | null>(null);
+  const [preparedImageFiles, setPreparedImageFiles] = useState<File[]>([]);
   const [waPopupBlocked, setWaPopupBlocked] = useState(false);
+  const [waShareStatus, setWaShareStatus] = useState<{
+    text: string;
+    tone: 'ok' | 'info';
+    showDirectWaLink?: boolean;
+  } | null>(null);
 
   const officesAbortRef = useRef<AbortController | null>(null);
   const autoOpenedForOrderRef = useRef<string | null>(null);
@@ -526,8 +538,38 @@ export default function OrderFormSection({
             ? deliveryFee
             : estimatedTotal,
         is_custom: isCustom,
-        custom_count: customDesignUrls.length,
+        custom_count:
+          customDesignUrls.length +
+          effectiveItems.reduce((sum, it) => {
+            if (it.kind !== 'puzzle' || !Array.isArray(it.cells)) return sum;
+            return (
+              sum +
+              it.cells.filter((c) => 'custom_path' in c && Boolean(c.custom_path)).length
+            );
+          }, 0),
       };
+
+      const collectedImageUrls: string[] = [];
+      const seenImageUrls = new Set<string>();
+      const pushImageUrl = (rawPathOrUrl: string) => {
+        const resolved =
+          getDesignPreviewUrl(rawPathOrUrl) ||
+          (/^(blob:|data:|https?:\/\/)/i.test(rawPathOrUrl) ? rawPathOrUrl : '');
+        if (resolved && !seenImageUrls.has(resolved)) {
+          seenImageUrls.add(resolved);
+          collectedImageUrls.push(resolved);
+        }
+      };
+      for (const u of customDesignUrls) pushImageUrl(u);
+      for (const it of effectiveItems) {
+        if (it.kind === 'puzzle' && Array.isArray(it.cells)) {
+          for (const cell of it.cells) {
+            if ('custom_path' in cell && cell.custom_path) {
+              pushImageUrl(cell.custom_path);
+            }
+          }
+        }
+      }
 
       let rpcSummary: OrderSummaryData | null = null;
       if (!result.demo) {
@@ -542,7 +584,11 @@ export default function OrderFormSection({
       const resolvedSummary = rpcSummary ?? fallbackSummary;
       const usedFallback = !rpcSummary;
 
-      setCompletedOrder({ summary: resolvedSummary, usedFallback });
+      setCompletedOrder({
+        summary: resolvedSummary,
+        usedFallback,
+        imagePreviewUrls: collectedImageUrls,
+      });
       setSuccessOrderNum(result.order_number);
       setIsDemoOrder(Boolean(result.demo));
       onSuccessClearCart?.();
@@ -618,13 +664,38 @@ export default function OrderFormSection({
   }, [waButtonVisible, waNumberDigits, waMessage]);
 
   const hasCustomerImages = useMemo(
-    () => hasOrderCustomerImages(completedOrder?.summary),
+    () =>
+      hasOrderCustomerImages(completedOrder?.summary) ||
+      (completedOrder?.imagePreviewUrls.length || 0) > 0,
+    [completedOrder]
+  );
+
+  const imagePreviewUrlsKey = useMemo(
+    () => (completedOrder?.imagePreviewUrls || []).join('|'),
     [completedOrder]
   );
 
   useEffect(() => {
+    setWaShareStatus(null);
+    if (!imagePreviewUrlsKey) {
+      setPreparedImageFiles([]);
+      return;
+    }
+    let active = true;
+    const urls = imagePreviewUrlsKey.split('|').filter(Boolean);
+    preparePngFilesFromUrls(urls, 'hex-frame').then((files) => {
+      if (active) setPreparedImageFiles(files);
+    });
+    return () => {
+      active = false;
+    };
+  }, [imagePreviewUrlsKey]);
+
+  useEffect(() => {
     if (!successOrderNum || !waUrl || !waButtonVisible) return;
     if (waOrderSettings.auto_open !== true) return;
+    // Skip text-only auto_open redirect when custom images are ready to be attached via the click gesture
+    if ((completedOrder?.imagePreviewUrls.length || 0) > 0) return;
     if (autoOpenedForOrderRef.current === successOrderNum) return;
     autoOpenedForOrderRef.current = successOrderNum;
 
@@ -650,11 +721,60 @@ export default function OrderFormSection({
     }, 800);
 
     return () => window.clearTimeout(timer);
-  }, [successOrderNum, waUrl, waButtonVisible, waOrderSettings.auto_open]);
+  }, [
+    successOrderNum,
+    waUrl,
+    waButtonVisible,
+    waOrderSettings.auto_open,
+    completedOrder?.imagePreviewUrls.length,
+  ]);
 
   const handleOpenWhatsapp = () => {
     if (!waUrl) return;
     setWaPopupBlocked(false);
+    setWaShareStatus(null);
+
+    if (preparedImageFiles.length > 0) {
+      void shareImagesAndTextToWhatsapp({
+        waNumberDigits,
+        text: waMessage,
+        files: preparedImageFiles,
+      }).then((res) => {
+        if (res.method === 'native_share') {
+          setWaShareStatus({
+            tone: 'ok',
+            text: 'تم تجهيز الصور وتفاصيل الطلب في واتساب — اضغط إرسال داخل المحادثة.',
+            showDirectWaLink: true,
+          });
+        } else if (res.method === 'clipboard_and_wa') {
+          setWaShareStatus({
+            tone: 'ok',
+            text: res.popupBlocked
+              ? 'تم نسخ الصورة! اضغط على الرابط أدناه لفتح واتساب ثم ألصق الصورة (Ctrl+V).'
+              : 'تم نسخ الصورة وفتح واتساب — ألصق الصورة داخل المحادثة (Ctrl+V) واضغط إرسال.',
+            showDirectWaLink: res.popupBlocked,
+          });
+        } else if (res.method === 'download_and_wa') {
+          setWaShareStatus({
+            tone: 'ok',
+            text: res.popupBlocked
+              ? 'تم حفظ الصور! اضغط على الرابط أدناه لفتح واتساب ثم أرفق الصور في المحادثة.'
+              : 'تم حفظ الصور وفتح واتساب — أرفق الصور المحفوظة داخل المحادثة واضغط إرسال.',
+            showDirectWaLink: res.popupBlocked,
+          });
+        } else if (res.method === 'cancelled') {
+          setWaShareStatus({
+            tone: 'info',
+            text: 'يمكنك الضغط مرة أخرى لمشاركة الصور، أو فتح محادثة المتجر مباشرة:',
+            showDirectWaLink: true,
+          });
+        } else if (res.popupBlocked) {
+          setWaPopupBlocked(true);
+        }
+      });
+      return;
+    }
+
     const popup = window.open(waUrl, '_blank', 'noopener,noreferrer');
     if (!popup || popup.closed || typeof popup.closed === 'undefined') {
       window.location.href = waUrl;
@@ -751,19 +871,51 @@ export default function OrderFormSection({
               style={{ backgroundColor: 'var(--color-green-accent)' }}
             >
               <MessageCircle className="h-5 w-5 shrink-0" />
-              <span>إرسال الطلب عبر واتساب</span>
+              <span>
+                {preparedImageFiles.length > 1
+                  ? 'إرسال الطلب والصور عبر واتساب'
+                  : preparedImageFiles.length === 1
+                    ? 'إرسال الطلب والصورة عبر واتساب'
+                    : 'إرسال الطلب عبر واتساب'}
+              </span>
             </button>
             <p className="font-arabic text-xs text-slate-500 mt-2">
-              اضغط إرسال داخل واتساب ليصلنا طلبك فوراً
+              {preparedImageFiles.length > 0
+                ? 'اضغط أعلاه لإرسال تفاصيل الطلب مع صورك المضبوطة عبر واتساب'
+                : 'اضغط إرسال داخل واتساب ليصلنا طلبك فوراً'}
             </p>
+            {waShareStatus && (
+              <div
+                className={`mt-2 w-full rounded-xl border px-3 py-2 text-center space-y-1.5 ${
+                  waShareStatus.tone === 'ok'
+                    ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                    : 'border-[#8ED8F8] bg-[#EBF7FD] text-[#1B5870]'
+                }`}
+              >
+                <p className="font-arabic text-[11.5px]">{waShareStatus.text}</p>
+                {waShareStatus.showDirectWaLink && (
+                  <a
+                    href={waUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center justify-center gap-1 rounded-full bg-[#2DBE3C] px-3 py-1 font-arabic text-[11px] text-white hover:brightness-105"
+                  >
+                    <MessageCircle className="h-3.5 w-3.5" />
+                    <span>فتح محادثة المتجر على واتساب</span>
+                  </a>
+                )}
+              </div>
+            )}
             {waPopupBlocked && (
               <p className="font-arabic text-[11px] text-amber-700 mt-1">
                 المتصفح منع الفتح التلقائي — اضغط الزر الأخضر أعلاه لفتح واتساب
               </p>
             )}
-            {hasCustomerImages && (
+            {!waShareStatus && hasCustomerImages && (
               <p className="font-arabic text-xs text-[#1B5870] mt-1 font-semibold">
-                أرسل صورك أيضاً داخل المحادثة
+                {preparedImageFiles.length > 0
+                  ? 'صورتك جاهزة للإرفاق تلقائياً مع الطلب'
+                  : 'أرسل صورك أيضاً داخل المحادثة'}
               </p>
             )}
           </div>

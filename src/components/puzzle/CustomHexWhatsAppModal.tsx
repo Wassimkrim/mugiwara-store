@@ -10,6 +10,11 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, m } from 'motion/react';
 import { useStore } from '../../context/StoreContext';
+import { buildWhatsappOrderUrl, formatWhatsappDigits } from '../../lib/orderMessage';
+import {
+  preparePngFilesFromUrls,
+  shareImagesAndTextToWhatsapp,
+} from '../../lib/whatsappShare';
 import { validatePuzzleImageFile } from './puzzleLayout';
 
 export interface CroppedHexItem {
@@ -28,15 +33,6 @@ interface CustomHexWhatsAppModalProps {
   onClose: () => void;
 }
 
-function normalizeWhatsappNumber(raw: string): string {
-  const digits = raw.replace(/\D/g, '');
-  if (!digits) return '';
-  if (digits.startsWith('0') && digits.length === 10) {
-    return `213${digits.slice(1)}`;
-  }
-  return digits;
-}
-
 export default function CustomHexWhatsAppModal({
   open,
   items,
@@ -50,6 +46,12 @@ export default function CustomHexWhatsAppModal({
 
   const [quantity, setQuantity] = useState(Math.max(1, items.length));
   const [notes, setNotes] = useState('');
+  const [preparedFiles, setPreparedFiles] = useState<File[]>([]);
+  const [shareStatus, setShareStatus] = useState<{
+    text: string;
+    tone: 'ok' | 'info';
+    showDirectWaLink?: boolean;
+  } | null>(null);
 
   useEffect(() => {
     if (items.length > 0) {
@@ -57,8 +59,29 @@ export default function CustomHexWhatsAppModal({
     }
   }, [items.length]);
 
+  const itemPreviewUrlsKey = useMemo(
+    () => items.map((it) => it.previewUrl).filter(Boolean).join('|'),
+    [items]
+  );
+
+  useEffect(() => {
+    setShareStatus(null);
+    if (!open || !itemPreviewUrlsKey) {
+      setPreparedFiles([]);
+      return;
+    }
+    let active = true;
+    const urls = itemPreviewUrlsKey.split('|').filter(Boolean);
+    preparePngFilesFromUrls(urls, 'hex-frame').then((files) => {
+      if (active) setPreparedFiles(files);
+    });
+    return () => {
+      active = false;
+    };
+  }, [open, itemPreviewUrlsKey]);
+
   const storeName = settings.store_name || 'MUGIWARA STORE';
-  const waNumber = normalizeWhatsappNumber(settings.whatsapp || '');
+  const waNumber = formatWhatsappDigits(settings.whatsapp || '');
 
   const handleMoreFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
     const rawFiles = Array.from(e.target.files || []);
@@ -79,8 +102,8 @@ export default function CustomHexWhatsAppModal({
     if (valid.length > 0) onAddMoreFiles(valid);
   };
 
-  const waUrl = useMemo(() => {
-    if (!waNumber || items.length === 0) return '';
+  const waMessage = useMemo(() => {
+    if (items.length === 0) return '';
     const externalLinks = items
       .map((it) => it.shareUrl)
       .filter((u) => u.startsWith('http://') || u.startsWith('https://'));
@@ -89,6 +112,7 @@ export default function CustomHexWhatsAppModal({
       `مرحباً ${storeName}، أريد طلب إطار سداسي مخصص (INFINITE PUZZEL):`,
       `• النوع: إطارات سداسية بصورة مخصصة (INFINITE PUZZEL)`,
       `• الكمية: ${quantity}`,
+      `• عدد الصور المضبوطة: ${items.length}`,
     ];
 
     if (externalLinks.length > 0) {
@@ -96,16 +120,65 @@ export default function CustomHexWhatsAppModal({
       externalLinks.forEach((link, idx) => {
         lines.push(`${idx + 1}) ${link}`);
       });
-    } else {
-      lines.push(`• تم اختيار وضبط الصورة وسأرسلها لكم هنا مباشرة.`);
     }
 
     if (notes.trim()) {
       lines.push(`• ملاحظات: ${notes.trim()}`);
     }
 
-    return `https://wa.me/${waNumber}?text=${encodeURIComponent(lines.join('\n'))}`;
-  }, [waNumber, storeName, quantity, items, notes]);
+    return lines.join('\n');
+  }, [storeName, quantity, items, notes]);
+
+  const waUrl = useMemo(() => {
+    if (!waNumber || !waMessage) return '';
+    return buildWhatsappOrderUrl(waNumber, waMessage);
+  }, [waNumber, waMessage]);
+
+  const handleSendWhatsapp = () => {
+    if (!waNumber || !waMessage || items.length === 0) return;
+    setShareStatus(null);
+    void shareImagesAndTextToWhatsapp({
+      waNumberDigits: waNumber,
+      text: waMessage,
+      files: preparedFiles,
+    }).then((res) => {
+      if (res.method === 'native_share') {
+        setShareStatus({
+          tone: 'ok',
+          text: 'تم تجهيز الصورة وتفاصيل الطلب في واتساب — اضغط إرسال داخل المحادثة.',
+          showDirectWaLink: true,
+        });
+      } else if (res.method === 'clipboard_and_wa') {
+        setShareStatus({
+          tone: 'ok',
+          text: res.popupBlocked
+            ? 'تم نسخ الصورة! اضغط على الرابط أدناه لفتح واتساب ثم ألصق الصورة (Ctrl+V).'
+            : 'تم نسخ الصورة وفتح واتساب — ألصق الصورة داخل المحادثة (Ctrl+V) واضغط إرسال.',
+          showDirectWaLink: res.popupBlocked,
+        });
+      } else if (res.method === 'download_and_wa') {
+        setShareStatus({
+          tone: 'ok',
+          text: res.popupBlocked
+            ? 'تم حفظ الصور! اضغط على الرابط أدناه لفتح واتساب ثم أرفق الصور في المحادثة.'
+            : 'تم حفظ الصور وفتح واتساب — أرفق الصور المحفوظة داخل المحادثة واضغط إرسال.',
+          showDirectWaLink: res.popupBlocked,
+        });
+      } else if (res.method === 'cancelled') {
+        setShareStatus({
+          tone: 'info',
+          text: 'يمكنك الضغط مرة أخرى لمشاركة الصورة، أو فتح محادثة المتجر مباشرة:',
+          showDirectWaLink: true,
+        });
+      } else if (res.popupBlocked) {
+        setShareStatus({
+          tone: 'info',
+          text: 'المتصفح منع الفتح التلقائي — اضغط أدناه لفتح واتساب:',
+          showDirectWaLink: true,
+        });
+      }
+    });
+  };
 
   return (
     <AnimatePresence>
@@ -275,16 +348,48 @@ export default function CustomHexWhatsAppModal({
 
               {/* WhatsApp CTA */}
               {waUrl ? (
-                <a
-                  href={waUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full min-h-[54px] flex items-center justify-center gap-2.5 rounded-[16px] px-6 py-3 font-arabic text-lg sm:text-xl text-white shadow-md hover:brightness-105 active:scale-[0.98] transition-all"
-                  style={{ backgroundColor: 'var(--color-green-accent)' }}
-                >
-                  <MessageCircle className="h-5 w-5" />
-                  <span>طلب عبر واتساب</span>
-                </a>
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleSendWhatsapp}
+                    className="w-full min-h-[54px] flex items-center justify-center gap-2.5 rounded-[16px] px-6 py-3 font-arabic text-lg sm:text-xl text-white shadow-md hover:brightness-105 active:scale-[0.98] transition-all cursor-pointer"
+                    style={{ backgroundColor: 'var(--color-green-accent)' }}
+                  >
+                    <MessageCircle className="h-5 w-5" />
+                    <span>
+                      {items.length > 1
+                        ? 'إرسال الطلب والصور عبر واتساب'
+                        : 'إرسال الطلب والصورة عبر واتساب'}
+                    </span>
+                  </button>
+
+                  {shareStatus ? (
+                    <div
+                      className={`rounded-xl border px-3 py-2 text-center space-y-1.5 ${
+                        shareStatus.tone === 'ok'
+                          ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
+                          : 'border-[#8ED8F8] bg-[#EBF7FD] text-[#1B5870]'
+                      }`}
+                    >
+                      <p className="font-arabic text-xs">{shareStatus.text}</p>
+                      {shareStatus.showDirectWaLink && (
+                        <a
+                          href={waUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center justify-center gap-1 rounded-full bg-[#2DBE3C] px-3.5 py-1 font-arabic text-xs text-white hover:brightness-105"
+                        >
+                          <MessageCircle className="h-3.5 w-3.5" />
+                          <span>فتح محادثة المتجر على واتساب</span>
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <p className="font-arabic text-[11px] text-slate-500 text-center">
+                      سيتم إرسال صورتك المضبوطة مع تفاصيل الطلب إلى واتساب
+                    </p>
+                  )}
+                </div>
               ) : (
                 <button
                   type="button"

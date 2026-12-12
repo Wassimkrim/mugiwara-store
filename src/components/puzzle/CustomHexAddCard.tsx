@@ -59,11 +59,11 @@ export default function CustomHexAddCard({
         <button
           type="button"
           onClick={() => inputRef.current?.click()}
-          className="relative aspect-square w-full overflow-hidden rounded-[11px] bg-[#EBF7FD] border border-[#8ED8F8]/70 flex flex-col items-center justify-center p-2 cursor-pointer focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
+          className="relative aspect-square w-full overflow-hidden rounded-[11px] bg-[#EBF7FD] border border-[#8ED8F8]/70 flex flex-col items-center justify-center p-2 cursor-pointer active:scale-[0.97] transition-transform focus-visible:outline-2 focus-visible:outline-[#00AEEF]"
         >
           <svg
             viewBox="0 0 120 120"
-            className="w-[74%] h-[74%] transition-transform duration-300 group-hover:scale-106"
+            className="mgw-hex-float w-[74%] h-[74%] transition-transform duration-300 group-hover:scale-106"
             aria-hidden="true"
           >
             <polygon
@@ -97,7 +97,7 @@ export default function CustomHexAddCard({
           {existingCount > 0 && (
             <span
               dir="ltr"
-              className="absolute top-1.5 right-1.5 rounded-[5px] bg-[#00AEEF] px-1.5 py-0.5 font-latin text-[10px] leading-none text-white shadow-sm"
+              className="mgw-badge-pop absolute top-1.5 right-1.5 rounded-[5px] bg-[#00AEEF] px-1.5 py-0.5 font-latin text-[10px] leading-none text-white shadow-sm"
             >
               {existingCount} جاهزة
             </span>
@@ -117,7 +117,7 @@ export default function CustomHexAddCard({
             <button
               type="button"
               onClick={() => inputRef.current?.click()}
-              className="w-full inline-flex items-center justify-center gap-1 rounded-full border border-[#00AEEF] bg-white px-2.5 py-1 font-latin text-[10px] sm:text-[11px] uppercase text-[#00A3E0] hover:bg-[#00AEEF] hover:text-white transition-colors cursor-pointer"
+              className="mgw-shine-sweep w-full inline-flex items-center justify-center gap-1 rounded-full border border-[#00AEEF] bg-white px-2.5 py-1 font-latin text-[10px] sm:text-[11px] uppercase text-[#00A3E0] hover:bg-[#00AEEF] hover:text-white active:scale-95 transition-colors cursor-pointer"
             >
               <Upload className="h-3 w-3 shrink-0" />
               <span>+ UPLOAD</span>

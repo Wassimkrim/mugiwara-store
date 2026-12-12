@@ -1,6 +1,9 @@
+import React from 'react';
 import { Link } from 'react-router-dom';
+import { m } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { optimizeStorageUrl } from '../lib/media';
+import { useAppReducedMotion } from '../lib/motion';
 import { prefetchRoute } from '../lib/prefetch';
 import type { SectionItem } from '../types/store';
 
@@ -51,6 +54,7 @@ export default function BottomSectionCards({
   homeGrid = false,
 }: BottomSectionCardsProps) {
   const { sections } = useStore();
+  const prefersReducedMotion = useAppReducedMotion();
 
   const visibleSections = (() => {
     const activeSorted = [...sections]
@@ -92,20 +96,34 @@ export default function BottomSectionCards({
         const imgSrc = sec.image_url
           ? optimizeStorageUrl(sec.image_url, { width: 800, quality: 78 })
           : '';
+        const shouldAnimateEntrance = !prefersReducedMotion && idx < 6;
 
         return (
-          <div
+          <m.div
             key={sec.id}
-            className="transition-transform duration-200 hover:-translate-y-1"
+            initial={
+              shouldAnimateEntrance ? { opacity: 0, y: 14, scale: 0.98 } : false
+            }
+            whileInView={
+              shouldAnimateEntrance ? { opacity: 1, y: 0, scale: 1 } : undefined
+            }
+            viewport={{ once: true, amount: 'some' }}
+            transition={{
+              duration: 0.28,
+              delay: idx * 0.05,
+              ease: [0.22, 1, 0.36, 1],
+            }}
+            className="transition-transform duration-200 hover:-translate-y-1 active:scale-[0.97]"
           >
             <Link
               to={targetLink}
               onMouseEnter={() => prefetchRoute(targetLink)}
               onFocus={() => prefetchRoute(targetLink)}
               onTouchStart={() => prefetchRoute(targetLink)}
-              className={`block rounded-[24px] bg-white border border-white shadow-[0_4px_16px_rgba(0,110,160,0.1)] hover:shadow-[0_10px_26px_rgba(0,110,160,0.18)] transition-shadow focus-visible:outline-2 focus-visible:outline-[#00AEEF] ${
+              className={`mgw-shine-sweep block rounded-[24px] bg-white border border-white shadow-[0_4px_16px_rgba(0,110,160,0.1)] hover:shadow-[0_10px_26px_rgba(0,110,160,0.18)] transition-shadow focus-visible:outline-2 focus-visible:outline-[#00AEEF] ${
                 homeGrid ? 'p-3 lg:p-3.5' : 'p-3'
               }`}
+              style={{ '--shine-delay': `${0.7 + idx * 1.15}s` } as React.CSSProperties}
             >
               {/* Large image area (#DDF1FB pale blue placeholder when no image uploaded) */}
               <div
@@ -125,7 +143,7 @@ export default function BottomSectionCards({
                     fetchPriority={homeGrid && idx === 0 ? 'high' : undefined}
                     decoding={homeGrid && idx === 0 ? 'sync' : 'async'}
                     referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition-transform duration-200 hover:scale-105"
+                    className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
                   />
                 ) : (
                   <div className="h-full w-full bg-[#DDF1FB]" aria-hidden="true" />
@@ -157,7 +175,7 @@ export default function BottomSectionCards({
                 </span>
               </div>
             </Link>
-          </div>
+          </m.div>
         );
       })}
     </section>

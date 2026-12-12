@@ -299,16 +299,16 @@ export default function HomePage() {
           </h2>
 
           <div
-            className={`w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-2.5 sm:px-5 sm:py-3.5 backdrop-blur-sm min-h-[82px] sm:min-h-[108px] ${
+            className={`w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-1.5 sm:px-5 sm:py-2 backdrop-blur-sm min-h-[82px] sm:min-h-[108px] ${
               pendingCategory ? 'pointer-events-none' : ''
             }`}
             style={{ backgroundColor: 'var(--color-pill-dark)' }}
           >
             <div
               ref={catBarScrollRef}
-              className="flex items-center justify-between lg:justify-around gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar"
+              className="flex items-center justify-between lg:justify-around gap-2.5 sm:gap-4 overflow-x-auto no-scrollbar py-1.5"
             >
-              {orderedMugsCategories.map((cat) => {
+              {orderedMugsCategories.map((cat, catIdx) => {
                 const isPending = pendingCategory?.id === cat.id;
                 return (
                   <m.button
@@ -326,12 +326,17 @@ export default function HomePage() {
                     className="shrink-0 flex flex-col items-center group focus-visible:outline-2 focus-visible:outline-white rounded-xl p-0.5 cursor-pointer"
                   >
                     <div
-                      className={`h-[50px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm transition-[width] duration-200 ${
+                      className={`mgw-cat-float h-[50px] sm:h-[66px] lg:h-[74px] rounded-full border-[2.5px] border-white overflow-hidden flex items-center justify-center shadow-sm transition-[width] duration-200 ${
                         isPending
                           ? 'w-[80px] sm:w-[126px] lg:w-[140px]'
                           : 'w-[50px] sm:w-[66px] lg:w-[74px]'
                       }`}
-                      style={{ backgroundColor: 'var(--color-blue-primary)' }}
+                      style={
+                        {
+                          backgroundColor: 'var(--color-blue-primary)',
+                          '--float-delay': `${catIdx * 0.32}s`,
+                        } as React.CSSProperties
+                      }
                     >
                       {cat.image_url ? (
                         <img
@@ -377,7 +382,7 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => setSelectedTypeId(null)}
-                  className="font-arabic text-xs text-white bg-[#006EA0]/60 px-3 py-1 rounded-full hover:bg-[#006EA0] cursor-pointer"
+                  className="font-arabic text-xs text-white bg-[#006EA0]/60 px-3 py-1 rounded-full hover:bg-[#006EA0] active:scale-95 transition-transform cursor-pointer"
                 >
                   عرض الكل
                 </button>
@@ -385,19 +390,27 @@ export default function HomePage() {
             </div>
 
             <div className="grid grid-cols-3 gap-2 sm:gap-4 lg:gap-6">
-              {mugsProductTypes.map((pt) => {
+              {mugsProductTypes.map((pt, ptIdx) => {
                 const isSelected = selectedTypeId === pt.id;
                 return (
                   <m.button
                     key={pt.id}
                     type="button"
+                    initial={prefersReducedMotion ? false : { opacity: 0, y: 10 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={
+                      prefersReducedMotion
+                        ? { duration: 0 }
+                        : { duration: 0.24, delay: ptIdx * 0.05, ease: [0.22, 1, 0.36, 1] }
+                    }
                     whileTap={prefersReducedMotion ? undefined : { scale: 0.96 }}
                     onClick={() => handleSelectProductType(pt.id)}
-                    className={`text-left rounded-[16px] sm:rounded-[20px] bg-white p-1.5 sm:p-2.5 lg:p-3.5 border-2 transition-all shadow-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-[#00AEEF] ${
+                    className={`mgw-shine-sweep text-left rounded-[16px] sm:rounded-[20px] bg-white p-1.5 sm:p-2.5 lg:p-3.5 border-2 transition-all shadow-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-[#00AEEF] ${
                       isSelected
-                        ? 'border-[#00AEEF] ring-2 ring-[#00AEEF]/30'
+                        ? 'border-[#00AEEF] ring-2 ring-[#00AEEF]/30 -translate-y-0.5'
                         : 'border-white hover:border-[#8ED8F8]'
                     }`}
+                    style={{ '--shine-delay': `${0.9 + ptIdx * 1.3}s` } as React.CSSProperties}
                   >
                     <div className="aspect-square lg:aspect-[5/4] w-full overflow-hidden rounded-[11px] sm:rounded-[14px] bg-black">
                       {pt.image_url ? (
@@ -409,7 +422,9 @@ export default function HomePage() {
                           loading="lazy"
                           decoding="async"
                           referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
+                          className={`h-full w-full object-cover transition-transform duration-300 ${
+                            isSelected ? 'scale-105' : ''
+                          }`}
                         />
                       ) : (
                         <div className="h-full w-full bg-black" aria-hidden="true" />

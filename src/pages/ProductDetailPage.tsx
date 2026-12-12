@@ -562,12 +562,14 @@ export default function ProductDetailPage() {
             }`}
           >
             {product.section === 'puzzle' ? (
-              <HexImage
-                src={optimizedActiveImage}
-                alt={product.name}
-                hoverScale={false}
-                className="w-[82%] max-w-[420px] mx-auto"
-              />
+              <div className="mgw-hex-float w-[82%] max-w-[420px] mx-auto">
+                <HexImage
+                  src={optimizedActiveImage}
+                  alt={product.name}
+                  hoverScale={false}
+                  className="w-full"
+                />
+              </div>
             ) : (
               <div className="relative h-full w-full overflow-hidden bg-[#E5E7EB]">
                 <AnimatePresence mode="sync" initial={false}>
@@ -628,7 +630,7 @@ export default function ProductDetailPage() {
                     type="button"
                     onClick={() => setActiveImgIdx(idx)}
                     aria-label={`View image ${idx + 1}`}
-                    className={`aspect-square overflow-hidden rounded-[8px] border-2 transition-all cursor-pointer ${
+                    className={`aspect-square overflow-hidden rounded-[8px] border-2 transition-all active:scale-95 cursor-pointer ${
                       isPuzzleProd ? 'bg-[#EBF7FD] p-1' : 'bg-[#E5E7EB]'
                     } ${
                       isThumbSelected
@@ -687,7 +689,7 @@ export default function ProductDetailPage() {
 
               {discount > 0 && (
                 <span
-                  className="rounded-lg px-3 py-1 font-latin text-xs sm:text-sm text-white shadow-sm"
+                  className="mgw-badge-pop rounded-lg px-3 py-1 font-latin text-xs sm:text-sm text-white shadow-sm"
                   style={{ backgroundColor: 'var(--color-red-accent)' }}
                 >
                   {discount}% OFF
@@ -789,7 +791,7 @@ export default function ProductDetailPage() {
 
             <Link
               to={settings.green_button?.link || '/custom-order'}
-              className="min-h-[46px] flex items-center justify-center rounded-[14px] px-3 py-2.5 font-arabic text-sm sm:text-base text-white shadow-sm hover:brightness-105 active:scale-95 transition-all"
+              className="mgw-shine-sweep min-h-[46px] flex items-center justify-center rounded-[14px] px-3 py-2.5 font-arabic text-sm sm:text-base text-white shadow-sm hover:brightness-105 active:scale-95 transition-all"
               style={{ backgroundColor: 'var(--color-green-soft)' }}
             >
               {settings.green_button?.text || 'للطلبات الخاصة'}

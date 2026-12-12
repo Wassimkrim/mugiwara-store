@@ -164,7 +164,9 @@ export default function HeroBanner({ section }: HeroBannerProps) {
                     loading={sIdx === 0 ? 'eager' : 'lazy'}
                     decoding={sIdx === 0 ? 'sync' : 'async'}
                     {...(sIdx === 0 ? { fetchPriority: 'high' } : {})}
-                    className="h-full w-full object-cover object-center"
+                    className={`h-full w-full object-cover object-center ${
+                      !prefersReducedMotion && sIdx === slideIdx ? 'mgw-hero-kenburns' : ''
+                    }`}
                   />
                 </Link>
               ) : (
@@ -192,7 +194,7 @@ export default function HeroBanner({ section }: HeroBannerProps) {
                 type="button"
                 onClick={() => setSlideIdx(idx)}
                 aria-label={`Slide ${idx + 1}`}
-                className={`h-2 rounded-full transition-all cursor-pointer ${
+                className={`h-2 rounded-full transition-all duration-300 cursor-pointer ${
                   idx === slideIdx ? 'w-5 bg-[#00AEEF]' : 'w-2 bg-slate-300'
                 }`}
               />
@@ -203,8 +205,13 @@ export default function HeroBanner({ section }: HeroBannerProps) {
         {buttonText && (
           <Link
             to={buttonLink}
-            className="pointer-events-auto min-h-[44px] flex items-center justify-center rounded-full px-5 sm:px-7 py-2 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-95 transition-all"
-            style={{ backgroundColor: 'var(--color-green-accent)' }}
+            className="mgw-shine-sweep pointer-events-auto min-h-[44px] flex items-center justify-center rounded-full px-5 sm:px-7 py-2 font-arabic text-base sm:text-lg text-white shadow-md hover:brightness-105 active:scale-95 transition-all"
+            style={
+              {
+                backgroundColor: 'var(--color-green-accent)',
+                '--shine-delay': '1.2s',
+              } as React.CSSProperties
+            }
           >
             {buttonText}
           </Link>
