@@ -8,10 +8,10 @@ export default function SectionsPage() {
   const { settings, sectionsError } = useStore();
   const storeName = settings.store_name || 'MUGIWARA STORE';
   const description =
-    'Shop custom printed mugs, magic mugs, anime posters, and infinite puzzle frames in Algeria with fast 58-wilaya delivery.';
+    'Shop custom printed mugs, magic mugs, anime frames, and infinite puzzle frames in Algeria with fast 58-wilaya delivery.';
 
   usePageSeo({
-    title: `${storeName} | Mugs, Posters & Custom Orders`,
+    title: `${storeName} | Mugs, Frames & Custom Orders`,
     description,
     image: settings.logo_url,
     imageAlt: storeName,

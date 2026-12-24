@@ -15,6 +15,7 @@ import {
   fetchSectionProducts,
   fetchSectionProductTypes,
   getCachedSectionCategories,
+  getCachedSectionProducts,
   getCachedSectionProductTypes,
   getCachedTrendingProducts,
   getTrendingProducts,
@@ -23,7 +24,7 @@ import {
 } from '../services/products';
 import { hasCachedData, isAbortError, stableHash } from '../lib/cache';
 import { getCanonicalUrl, resolveAbsoluteUrl, usePageSeo } from '../lib/seo';
-import { productMatchesTypeFilter } from '../lib/variants';
+import { productMatchesTypeFilter, shuffleStableByKey } from '../lib/variants';
 import { useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
 import { optimizeStorageUrl, productHasImage, shouldHideProductsWithoutImage } from '../lib/media';
 import { prefetchCategorySlug } from '../lib/prefetch';
@@ -39,10 +40,12 @@ export default function HomePage() {
   const prefersReducedMotion = useAppReducedMotion();
   const skipSlide = useSkipCategorySlide();
 
-  const trendingLimit = settings.trending_config?.limit || 15;
+  const trendingLimit = 8;
+  const productsPageSize = 10;
 
+  const [shuffleSeed] = useState(() => Math.random());
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
-  const [visibleCount, setVisibleCount] = useState(15);
+  const [visibleCount, setVisibleCount] = useState(productsPageSize);
 
   const [mugsCategories, setMugsCategories] = useState<Category[]>(
     () => getCachedSectionCategories(PAGE_SECTION) || []
@@ -50,16 +53,23 @@ export default function HomePage() {
   const [mugsProductTypes, setMugsProductTypes] = useState<ProductType[]>(
     () => getCachedSectionProductTypes(PAGE_SECTION)
   );
+  const [allMugsProducts, setAllMugsProducts] = useState<Product[]>(
+    () => guardSectionProducts(getCachedSectionProducts(PAGE_SECTION) || [], PAGE_SECTION)
+  );
   const [trendingProducts, setTrendingProducts] = useState<Product[]>(
     () =>
       guardSectionProducts(
         getCachedTrendingProducts({ section: PAGE_SECTION, limit: trendingLimit }) || [],
         PAGE_SECTION
-      )
+      ).slice(0, trendingLimit)
   );
-  const [typeProducts, setTypeProducts] = useState<Product[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(
-    () => !hasCachedData(`categories:${PAGE_SECTION}`)
+    () =>
+      !hasCachedData(`categories:${PAGE_SECTION}`) &&
+      getCachedSectionProducts(PAGE_SECTION) === null
+  );
+  const [productsLoading, setProductsLoading] = useState(
+    () => getCachedSectionProducts(PAGE_SECTION) === null
   );
   const [trendingLoading, setTrendingLoading] = useState(
     () => getCachedTrendingProducts({ section: PAGE_SECTION, limit: trendingLimit }) === null
@@ -67,8 +77,8 @@ export default function HomePage() {
 
   const catsHashRef = useRef(stableHash(mugsCategories));
   const typesHashRef = useRef(stableHash(mugsProductTypes));
+  const allProductsHashRef = useRef(stableHash(allMugsProducts));
   const trendingHashRef = useRef(stableHash(trendingProducts));
-  const typeProductsHashRef = useRef('');
 
   const [pendingCategory, setPendingCategory] = useState<Category | null>(null);
   const productsSectionRef = useRef<HTMLElement | null>(null);
@@ -80,9 +90,10 @@ export default function HomePage() {
   const loadSectionData = useCallback(
     async (signal?: AbortSignal) => {
       try {
-        const [cats, types, trending] = await Promise.all([
+        const [cats, types, prods, trending] = await Promise.all([
           fetchSectionCategories(PAGE_SECTION, signal),
           fetchSectionProductTypes(PAGE_SECTION, signal),
+          fetchSectionProducts({ section: PAGE_SECTION, signal }),
           getTrendingProducts({ section: PAGE_SECTION, limit: trendingLimit, signal }),
         ]);
         if (signal?.aborted) return;
@@ -99,7 +110,17 @@ export default function HomePage() {
           setMugsProductTypes(types);
         }
 
-        const guardedTrending = guardSectionProducts(trending, PAGE_SECTION);
+        const guardedProds = guardSectionProducts(prods, PAGE_SECTION);
+        const nextProdsHash = stableHash(guardedProds);
+        if (nextProdsHash !== allProductsHashRef.current) {
+          allProductsHashRef.current = nextProdsHash;
+          setAllMugsProducts(guardedProds);
+        }
+
+        const guardedTrending = guardSectionProducts(trending, PAGE_SECTION).slice(
+          0,
+          trendingLimit
+        );
         const nextTrendingHash = stableHash(guardedTrending);
         if (nextTrendingHash !== trendingHashRef.current) {
           trendingHashRef.current = nextTrendingHash;
@@ -111,6 +132,7 @@ export default function HomePage() {
       } finally {
         if (!signal?.aborted) {
           setCatalogLoading(false);
+          setProductsLoading(false);
           setTrendingLoading(false);
         }
       }
@@ -119,7 +141,7 @@ export default function HomePage() {
   );
 
   const showTrendingSkeleton = useDelayedFlag(
-    !bootSplashActive && (catalogLoading || trendingLoading),
+    !bootSplashActive && (catalogLoading || productsLoading || trendingLoading),
     150
   );
 
@@ -141,37 +163,6 @@ export default function HomePage() {
       unsubscribe();
     };
   }, [loadSectionData]);
-
-  useEffect(() => {
-    if (!selectedTypeId) {
-      typeProductsHashRef.current = '';
-      setTypeProducts([]);
-      return;
-    }
-    const controller = new AbortController();
-    fetchSectionProducts({
-      section: PAGE_SECTION,
-      productTypeId: selectedTypeId,
-      signal: controller.signal,
-    })
-      .then((rows) => {
-        if (controller.signal.aborted) return;
-        const guarded = guardSectionProducts(rows, PAGE_SECTION);
-        const nextHash = stableHash(guarded);
-        if (nextHash !== typeProductsHashRef.current) {
-          typeProductsHashRef.current = nextHash;
-          setTypeProducts(guarded);
-        }
-      })
-      .catch((err) => {
-        if (!isAbortError(err)) {
-          // Ignore transient error
-        }
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [selectedTypeId]);
 
   useEffect(() => {
     if (navType === 'POP') {
@@ -223,16 +214,21 @@ export default function HomePage() {
   };
 
   const handleSelectProductType = (typeId: string) => {
-    setSelectedTypeId(typeId);
-    setVisibleCount(15);
-    window.requestAnimationFrame(() => {
-      window.setTimeout(() => {
-        productsSectionRef.current?.scrollIntoView({
-          behavior: prefersReducedMotion ? 'auto' : 'smooth',
-          block: 'start',
+    setSelectedTypeId((prev) => {
+      const next = prev === typeId ? null : typeId;
+      if (next) {
+        window.requestAnimationFrame(() => {
+          window.setTimeout(() => {
+            productsSectionRef.current?.scrollIntoView({
+              behavior: prefersReducedMotion ? 'auto' : 'smooth',
+              block: 'start',
+            });
+          }, 60);
         });
-      }, 60);
+      }
+      return next;
     });
+    setVisibleCount(productsPageSize);
   };
 
   const orderedMugsCategories = useMemo(() => {
@@ -244,20 +240,26 @@ export default function HomePage() {
 
   const hideNoImage = shouldHideProductsWithoutImage(settings);
 
-  const trendingOrFilteredProducts = useMemo(() => {
+  const shuffledAllProducts = useMemo(() => {
     const baseList = selectedTypeId
-      ? typeProducts.length > 0
-        ? typeProducts
-        : trendingProducts.filter(
-            (p) => p.section === PAGE_SECTION && productMatchesTypeFilter(p, selectedTypeId)
-          )
+      ? allMugsProducts.filter(
+          (p) => p.section === PAGE_SECTION && productMatchesTypeFilter(p, selectedTypeId)
+        )
+      : allMugsProducts;
+
+    const cleanList = hideNoImage ? baseList.filter((p) => productHasImage(p)) : baseList;
+    return shuffleStableByKey(cleanList, shuffleSeed);
+  }, [allMugsProducts, selectedTypeId, hideNoImage, shuffleSeed]);
+
+  const displayedTrending = useMemo(() => {
+    const clean = hideNoImage
+      ? trendingProducts.filter((p) => productHasImage(p))
       : trendingProducts;
+    return clean.slice(0, trendingLimit);
+  }, [trendingProducts, hideNoImage, trendingLimit]);
 
-    return hideNoImage ? baseList.filter((p) => productHasImage(p)) : baseList;
-  }, [trendingProducts, typeProducts, selectedTypeId, hideNoImage]);
-
-  const visibleProducts = trendingOrFilteredProducts.slice(0, visibleCount);
-  const hasMore = visibleCount < trendingOrFilteredProducts.length;
+  const visibleProducts = shuffledAllProducts.slice(0, visibleCount);
+  const hasMoreProducts = visibleCount < shuffledAllProducts.length;
 
   const storeName = settings.store_name || 'MUGIWARA STORE';
   const mugsSeoDescription = `Explore printed mugs, magic mugs, and 2-phase magic mugs across multiple collections at ${storeName}. Delivery to 58 Algerian wilayas.`;
@@ -443,26 +445,26 @@ export default function HomePage() {
         {/* Promo Strip (hidden if no active mugs promo) */}
         <PromoStrip section="mugs" />
 
-        {/* TRENDING Title + 2-col (mobile) / 5-col (desktop) Product Grid */}
-        {((!bootSplashActive && (catalogLoading || trendingLoading)) || Boolean(selectedTypeId) || trendingProducts.length > 0 || trendingOrFilteredProducts.length > 0) && (
+        {/* All Available Mugs (randomly ordered) */}
+        {((!bootSplashActive && (catalogLoading || productsLoading)) || Boolean(selectedTypeId) || visibleProducts.length > 0) && (
           <section
             ref={productsSectionRef}
-            aria-label="Trending products"
+            aria-label="All mugs products"
             className="mt-4 scroll-mt-20"
           >
             <div className="flex items-center justify-between gap-2 mb-2">
-              <h2
-                className="font-latin text-2xl sm:text-3xl uppercase tracking-tight"
-                style={{ color: 'var(--color-red-accent)' }}
-              >
+              <h2 className="text-outline-blue text-[22px] sm:text-2xl leading-none uppercase">
                 {selectedTypeId
                   ? mugsProductTypes.find((p) => p.id === selectedTypeId)?.name || 'PRODUCTS'
-                  : settings.interface_texts?.trending_title || 'TRENDING'}
+                  : 'ALL MUGS'}
               </h2>
               {selectedTypeId && (
                 <button
                   type="button"
-                  onClick={() => setSelectedTypeId(null)}
+                  onClick={() => {
+                    setSelectedTypeId(null);
+                    setVisibleCount(productsPageSize);
+                  }}
                   className="font-arabic text-xs text-white bg-[#006EA0]/70 px-3 py-1 rounded-full hover:bg-[#006EA0] cursor-pointer"
                 >
                   عرض الكل
@@ -470,7 +472,7 @@ export default function HomePage() {
               )}
             </div>
 
-            {catalogLoading || trendingLoading ? (
+            {catalogLoading || productsLoading ? (
               showTrendingSkeleton ? <ProductGridSkeleton count={6} /> : <div className="min-h-[320px]" />
             ) : visibleProducts.length === 0 ? (
               <div dir="rtl" className="rounded-2xl bg-white/90 p-6 text-center shadow-xs">
@@ -482,7 +484,10 @@ export default function HomePage() {
                 {selectedTypeId && (
                   <button
                     type="button"
-                    onClick={() => setSelectedTypeId(null)}
+                    onClick={() => {
+                      setSelectedTypeId(null);
+                      setVisibleCount(productsPageSize);
+                    }}
                     className="mt-3 rounded-full bg-[#00AEEF] px-5 py-1.5 font-arabic text-xs sm:text-sm text-white hover:brightness-105 cursor-pointer"
                   >
                     عرض جميع المنتجات
@@ -504,9 +509,32 @@ export default function HomePage() {
             )}
 
             <LoadMorePill
-              visible={hasMore}
-              onClick={() => setVisibleCount((c) => c + 15)}
+              visible={!catalogLoading && !productsLoading && hasMoreProducts}
+              onClick={() => setVisibleCount((c) => c + productsPageSize)}
             />
+          </section>
+        )}
+
+        {/* TRENDING section capped strictly to 8 items */}
+        {displayedTrending.length > 0 && (
+          <section aria-label="Trending products" className="mt-6">
+            <h2
+              className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
+              style={{ color: 'var(--color-red-accent)' }}
+            >
+              {settings.interface_texts?.trending_title || 'TRENDING'}
+            </h2>
+
+            <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5 lg:gap-4">
+              {displayedTrending.map((product, index) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  productTypes={mugsProductTypes}
+                  index={index}
+                />
+              ))}
+            </div>
           </section>
         )}
 

@@ -186,3 +186,20 @@ export function productMatchesSizeFilter(
     normalizeSizeOptions(v.sizes).some((s) => s.name.toLowerCase() === target)
   );
 }
+
+export function shuffleStableByKey<T extends { id: string }>(
+  items: T[],
+  seed: number
+): T[] {
+  if (items.length <= 1) return items;
+  const baseSeed = Math.floor(seed * 0x7fffffff) ^ 2166136261;
+  const score = (id: string): number => {
+    let h = baseSeed;
+    for (let i = 0; i < id.length; i += 1) {
+      h ^= id.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  };
+  return items.slice().sort((a, b) => score(a.id) - score(b.id));
+}

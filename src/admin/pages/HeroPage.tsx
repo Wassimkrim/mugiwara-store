@@ -31,14 +31,14 @@ interface HeroPageProps {
 
 const SECTION_TABS: Array<{ key: SectionKey; label: string; defaultLink: string }> = [
   { key: 'mugs', label: 'أكواب', defaultLink: '/mugs' },
-  { key: 'poster', label: 'إطار', defaultLink: '/section/poster' },
+  { key: 'poster', label: 'إطار', defaultLink: '/section/frame' },
   { key: 'puzzle', label: 'إطارات سداسية', defaultLink: '/puzzle' },
 ];
 
 const SITE_PAGES = [
   { label: 'الأقسام الرئيسية (/)', value: '/' },
   { label: 'قسم الأكواب (/mugs)', value: '/mugs' },
-  { label: 'الإطارات (/section/poster)', value: '/section/poster' },
+  { label: 'الإطارات (/section/frame)', value: '/section/frame' },
   { label: 'إطارات سداسية (/puzzle)', value: '/puzzle' },
   { label: 'طلب مخصص (/custom-order)', value: '/custom-order' },
   { label: 'من نحن (/about)', value: '/about' },

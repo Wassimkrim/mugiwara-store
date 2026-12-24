@@ -166,6 +166,7 @@ function StorefrontRoutes() {
                 <Route path="/section/mugs" element={<HomePage />} />
                 <Route path="/category/:slug" element={<CategoryPage />} />
                 <Route path="/section/poster" element={<CategoryPage sectionMode="poster" />} />
+                <Route path="/section/frame" element={<CategoryPage sectionMode="poster" />} />
                 <Route path="/puzzle" element={<CategoryPage sectionMode="puzzle" />} />
                 <Route path="/section/puzzle" element={<Navigate to="/puzzle" replace />} />
                 <Route path="/product/:id" element={<ProductDetailPage />} />

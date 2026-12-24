@@ -25,7 +25,8 @@ function resolveCanonicalSection(sec: SectionItem): BottomSectionKey | string {
     slug === 'poster' ||
     slug === 'frame' ||
     slug === 'frames' ||
-    link === '/section/poster'
+    link === '/section/poster' ||
+    link === '/section/frame'
   ) {
     return 'poster';
   }
@@ -43,7 +44,7 @@ function resolveSectionLink(sec: SectionItem): string {
   if (raw && raw !== '/') return raw;
   const canonical = resolveCanonicalSection(sec);
   if (canonical === 'mugs') return '/mugs';
-  if (canonical === 'poster') return '/section/poster';
+  if (canonical === 'poster') return '/section/frame';
   if (canonical === 'puzzle') return '/puzzle';
   if (canonical === 'custom') return '/custom-order';
   return raw || '/';
@@ -93,6 +94,12 @@ export default function BottomSectionCards({
     >
       {visibleSections.map((sec, idx) => {
         const targetLink = resolveSectionLink(sec);
+        const displayTitleEn =
+          sec.title_en?.trim().toUpperCase() === 'POSTER'
+            ? 'FRAME'
+            : sec.title_en?.trim().toUpperCase() === 'POSTERS'
+              ? 'FRAMES'
+              : sec.title_en;
         const imgSrc = sec.image_url
           ? optimizeStorageUrl(sec.image_url, { width: 800, quality: 78 })
           : '';
@@ -136,7 +143,7 @@ export default function BottomSectionCards({
                 {imgSrc ? (
                   <img
                     src={imgSrc}
-                    alt={`${sec.title_en} - ${sec.title_ar}`}
+                    alt={`${displayTitleEn} - ${sec.title_ar}`}
                     width={800}
                     height={450}
                     loading={homeGrid ? (idx < 2 ? 'eager' : 'lazy') : 'lazy'}
@@ -160,7 +167,7 @@ export default function BottomSectionCards({
                   }`}
                   style={{ color: 'var(--color-section-teal)' }}
                 >
-                  {sec.title_en}
+                  {displayTitleEn}
                 </span>
                 <span
                   dir="rtl"

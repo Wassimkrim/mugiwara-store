@@ -19,7 +19,7 @@ export default function About() {
   const body =
     settings.about_text_ar?.trim() ||
     settings.about_text?.trim() ||
-    `مرحباً بكم في ${storeName}، متجركم الجزائري المتخصص في طباعة الأكواب (Mugs & Magic Mugs)، الإطارات والملصقات (Posters)، الإطارات السداسية (Infinite Puzzel)، والطلبات المخصصة حسب ذوقكم. نوفر شحناً سريعاً لجميع ولايات الجزائر عبر ZR EXPRESS مع خدمة الدفع عند الاستلام.`;
+    `مرحباً بكم في ${storeName}، متجركم الجزائري المتخصص في طباعة الأكواب (Mugs & Magic Mugs)، الإطارات (Frames)، الإطارات السداسية (Infinite Puzzel)، والطلبات المخصصة حسب ذوقكم. نوفر شحناً سريعاً لجميع ولايات الجزائر عبر ZR EXPRESS مع خدمة الدفع عند الاستلام.`;
 
   const isTitleArabic = containsArabic(title);
   const isBodyArabic = containsArabic(body) || hasArabic;

@@ -3,8 +3,10 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Image as ImageIcon,
   MessageCircle,
   Minus,
+  PenLine,
   Plus,
   UploadCloud,
   X,
@@ -16,6 +18,7 @@ import { useStore } from '../context/StoreContext';
 import { validateDesignImageFile } from '../services/designUpload';
 import { buildWhatsappOrderUrl, formatWhatsappDigits } from '../lib/orderMessage';
 import {
+  openWhatsappUrl,
   preparePngFilesFromUrls,
   shareImagesAndTextToWhatsapp,
 } from '../lib/whatsappShare';
@@ -24,7 +27,7 @@ import { getCanonicalUrl, usePageSeo } from '../lib/seo';
 const CUSTOM_TYPES = [
   { id: 'mug', labelAr: 'كوب مطبوع (MUG)', labelEn: 'MUG' },
   { id: 'magic-mug', labelAr: 'كوب سحري (MUG MAGIC)', labelEn: 'MUG MAGIC' },
-  { id: 'poster', labelAr: 'إطار / بوستر (POSTER)', labelEn: 'POSTER' },
+  { id: 'poster', labelAr: 'إطار (FRAME)', labelEn: 'FRAME' },
   { id: 'puzzle', labelAr: 'إطارات سداسية (INFINITE PUZZEL)', labelEn: 'INFINITE PUZZEL' },
 ];
 
@@ -39,6 +42,8 @@ export default function CustomOrderPage() {
   const [itemType, setItemType] = useState('mug');
   const [selectedSize, setSelectedSize] = useState('');
   const [quantity, setQuantity] = useState(1);
+  const [orderMode, setOrderMode] = useState<'image' | 'description'>('image');
+  const [customDescription, setCustomDescription] = useState('');
   const [selectedImages, setSelectedImages] = useState<SelectedDesignImage[]>([]);
   const [preparedFiles, setPreparedFiles] = useState<File[]>([]);
   const [shareStatus, setShareStatus] = useState<{
@@ -62,7 +67,7 @@ export default function CustomOrderPage() {
 
   usePageSeo({
     title: `Custom Orders | ${storeName}`,
-    description: `Choose your artwork to print custom mugs, magic mugs, posters, and hexagonal frames with ${storeName} via WhatsApp.`,
+    description: `Choose your artwork or describe your idea to print custom mugs, magic mugs, frames, and hexagonal frames with ${storeName} via WhatsApp.`,
     image: settings.logo_url,
     imageAlt: `Custom Orders - ${storeName}`,
     type: 'website',
@@ -152,16 +157,32 @@ export default function CustomOrderPage() {
     };
   }, [selectedImageUrlsKey]);
 
+  const trimmedDescription = customDescription.trim();
+  const canSend =
+    Boolean(waClean) &&
+    (orderMode === 'image' ? selectedImages.length > 0 : trimmedDescription.length > 0);
+
   const waMessage = useMemo(() => {
     const lines = [
       `مرحباً ${storeName}، أريد طلباً مخصصاً عبر واتساب:`,
       `• نوع المنتج: ${selectedType.labelAr}`,
       ...(itemType === 'poster' && effectiveSize ? [`• المقاس: ${effectiveSize}`] : []),
       `• الكمية: ${quantity}`,
-      `• عدد الصور المختارة: ${selectedImages.length}`,
+      ...(orderMode === 'image'
+        ? [`• طريقة الطلب: صورة / تصميم جاهز`, `• عدد الصور المختارة: ${selectedImages.length}`]
+        : [`• طريقة الطلب: وصف التصميم`, `• وصف الطلب:\n${trimmedDescription}`]),
     ];
     return lines.join('\n');
-  }, [storeName, selectedType.labelAr, itemType, effectiveSize, quantity, selectedImages.length]);
+  }, [
+    storeName,
+    selectedType.labelAr,
+    itemType,
+    effectiveSize,
+    quantity,
+    orderMode,
+    selectedImages.length,
+    trimmedDescription,
+  ]);
 
   const waFallbackUrl = useMemo(() => {
     if (!waClean) return '';
@@ -169,8 +190,36 @@ export default function CustomOrderPage() {
   }, [waClean, waMessage]);
 
   const handleSendWhatsapp = () => {
-    if (!waClean || selectedImages.length === 0) return;
+    if (!waClean) return;
+    setValidationError(null);
     setShareStatus(null);
+
+    if (orderMode === 'description') {
+      if (!trimmedDescription) {
+        setValidationError('يرجى كتابة وصف لما تريد تصميمه قبل الإرسال');
+        return;
+      }
+      const { popupBlocked } = openWhatsappUrl(waFallbackUrl);
+      if (popupBlocked) {
+        setShareStatus({
+          tone: 'info',
+          text: 'المتصفح منع الفتح التلقائي — اضغط أدناه لفتح محادثة البائع على واتساب:',
+          showDirectWaLink: true,
+        });
+      } else {
+        setShareStatus({
+          tone: 'ok',
+          text: 'تم فتح محادثة البائع على واتساب ومعها وصف طلبك جاهز للإرسال.',
+          showDirectWaLink: false,
+        });
+      }
+      return;
+    }
+
+    if (selectedImages.length === 0) {
+      setValidationError('اختر صورة واحدة على الأقل');
+      return;
+    }
     void shareImagesAndTextToWhatsapp({
       waNumberDigits: waClean,
       text: waMessage,
@@ -201,7 +250,7 @@ export default function CustomOrderPage() {
       } else if (selectedImages.length > 0) {
         setShareStatus({
           tone: 'ok',
-          text: 'تم فتح محادثة المتجر على واتساب — أرسل صورك أيضاً داخل المحادثة.',
+          text: 'تم فتح محادثة البائع على واتساب — أرسل صورك أيضاً داخل المحادثة.',
           showDirectWaLink: false,
         });
       }
@@ -223,7 +272,7 @@ export default function CustomOrderPage() {
               طلبات خاصة وتصاميم مخصصة
             </h1>
             <p className="font-arabic text-xs sm:text-sm text-slate-500 mt-1">
-              اختر نوع المنتج واختر صورك، ثم أرسلها مباشرة عبر واتساب
+              اختر نوع المنتج ثم أرسل صورتك أو صف لنا ما تريد عبر واتساب
             </p>
           </div>
 
@@ -304,87 +353,185 @@ export default function CustomOrderPage() {
             </div>
           </div>
 
-          {/* Step 2: Select Design Images */}
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="block font-arabic text-sm font-semibold text-slate-800">
-                2. اختر صور التصميم
+          {/* Step 2: Choose Image Upload OR Description */}
+          <div className="space-y-4">
+            <div>
+              <label className="block font-arabic text-sm font-semibold text-slate-800 mb-2">
+                2. كيف تريد إرسال طلبك المخصص؟
               </label>
-              {selectedImages.length > 0 && (
-                <span className="rounded-full bg-[#EBF7FD] px-2.5 py-0.5 font-arabic text-[11px] font-bold text-[#00AEEF]">
-                  {selectedImages.length} مختارة
-                </span>
-              )}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderMode('image');
+                    setValidationError(null);
+                    setShareStatus(null);
+                  }}
+                  className={`min-h-[54px] rounded-2xl border p-3 text-right transition-all cursor-pointer flex items-center gap-2.5 ${
+                    orderMode === 'image'
+                      ? 'border-[#00AEEF] bg-[#EBF7FD] text-[#1B5870] shadow-xs'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      orderMode === 'image'
+                        ? 'bg-[#00AEEF] text-white'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    <ImageIcon className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-arabic text-xs sm:text-sm font-bold">لدي صورة / تصميم</p>
+                    <p className="font-arabic text-[10.5px] text-slate-500">أرسل الصورة مباشرة</p>
+                  </div>
+                  {orderMode === 'image' && (
+                    <Check className="h-4 w-4 text-[#00AEEF] shrink-0" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setOrderMode('description');
+                    setValidationError(null);
+                    setShareStatus(null);
+                  }}
+                  className={`min-h-[54px] rounded-2xl border p-3 text-right transition-all cursor-pointer flex items-center gap-2.5 ${
+                    orderMode === 'description'
+                      ? 'border-[#00AEEF] bg-[#EBF7FD] text-[#1B5870] shadow-xs'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
+                  }`}
+                >
+                  <span
+                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+                      orderMode === 'description'
+                        ? 'bg-[#00AEEF] text-white'
+                        : 'bg-slate-100 text-slate-500'
+                    }`}
+                  >
+                    <PenLine className="h-4.5 w-4.5" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-arabic text-xs sm:text-sm font-bold">أريد وصف ما أريد</p>
+                    <p className="font-arabic text-[10.5px] text-slate-500">اكتب فكرتك نصياً</p>
+                  </div>
+                  {orderMode === 'description' && (
+                    <Check className="h-4 w-4 text-[#00AEEF] shrink-0" />
+                  )}
+                </button>
+              </div>
             </div>
 
-            <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#8ED8F8] bg-[#F4FAFD] p-5 text-center cursor-pointer hover:bg-[#EBF7FD] transition">
-              <UploadCloud className="h-8 w-8 text-[#00AEEF] mb-2" />
-              <span className="font-arabic text-sm text-[#1B5870]">
-                اضغط هنا لاختيار صورة أو أكثر من جهازك
-              </span>
-              <span className="font-arabic text-[11px] text-slate-500 mt-1">
-                JPG, PNG, WebP, HEIC, AVIF, GIF, BMP
-              </span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,image/heic,image/heif,.heic,.heif,.bmp,.avif,.gif,.webp,.png,.jpg,.jpeg"
-                multiple
-                onChange={handleFileChange}
-                className="hidden"
-              />
-            </label>
+            {orderMode === 'image' ? (
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <label className="block font-arabic text-sm font-semibold text-slate-800">
+                    3. اختر صور التصميم
+                  </label>
+                  {selectedImages.length > 0 && (
+                    <span className="rounded-full bg-[#EBF7FD] px-2.5 py-0.5 font-arabic text-[11px] font-bold text-[#00AEEF]">
+                      {selectedImages.length} مختارة
+                    </span>
+                  )}
+                </div>
+
+                <label className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#8ED8F8] bg-[#F4FAFD] p-5 text-center cursor-pointer hover:bg-[#EBF7FD] transition">
+                  <UploadCloud className="h-8 w-8 text-[#00AEEF] mb-2" />
+                  <span className="font-arabic text-sm text-[#1B5870]">
+                    اضغط هنا لاختيار صورة أو أكثر من جهازك
+                  </span>
+                  <span className="font-arabic text-[11px] text-slate-500 mt-1">
+                    JPG, PNG, WebP, HEIC, AVIF, GIF, BMP
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp,image/heic,image/heif,.heic,.heif,.bmp,.avif,.gif,.webp,.png,.jpg,.jpeg"
+                    multiple
+                    onChange={handleFileChange}
+                    className="hidden"
+                  />
+                </label>
+
+                {selectedImages.length > 0 && (
+                  <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {selectedImages.map((item, idx) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/30 p-2.5 transition"
+                      >
+                        <div className="relative h-16 w-16 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-white">
+                          <img
+                            src={item.previewUrl}
+                            alt={`تصميم ${idx + 1}`}
+                            className="h-full w-full object-cover"
+                          />
+                          <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#2DBE3C] text-white shadow">
+                            <CheckCircle2 className="h-3.5 w-3.5" />
+                          </span>
+                        </div>
+
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <p dir="ltr" className="font-latin text-xs text-slate-700 truncate text-right">
+                            {item.fileName}
+                          </p>
+                          <p className="font-arabic text-[11px] font-semibold text-[#2DBE3C]">
+                            جاهزة للإرسال عبر واتساب
+                          </p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveImage(item.id)}
+                          aria-label="حذف الصورة"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white border border-slate-200 text-slate-600 hover:bg-red-50 hover:text-red-600 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {selectedImages.length === 0 && (
+                  <p className="mt-2 font-arabic text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                    اختر صورة واحدة على الأقل لتفعيل زر الإرسال عبر واتساب
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div>
+                <label
+                  htmlFor="custom-order-description"
+                  className="block font-arabic text-sm font-semibold text-slate-800 mb-2"
+                >
+                  3. صف لنا التصميم أو الفكرة التي تريدها
+                </label>
+                <textarea
+                  id="custom-order-description"
+                  rows={4}
+                  value={customDescription}
+                  onChange={(e) => {
+                    setCustomDescription(e.target.value);
+                    if (validationError) setValidationError(null);
+                  }}
+                  placeholder="مثال: أريد كوباً بصورة شخصية لوفي باللون الأزرق مع كتابة اسمي بخط أنيق..."
+                  className="w-full rounded-2xl border border-[#8ED8F8] bg-[#F4FAFD] p-3.5 font-arabic text-sm text-slate-800 placeholder:text-slate-400 focus:border-[#00AEEF] focus:bg-white focus:outline-none resize-none"
+                />
+                {!trimmedDescription && (
+                  <p className="mt-2 font-arabic text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                    اكتب وصف طلبك لتفعيل زر الإرسال المباشر إلى واتساب
+                  </p>
+                )}
+              </div>
+            )}
 
             {validationError && (
-              <div className="mt-2.5 flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 p-2.5 text-red-700">
+              <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 p-2.5 text-red-700">
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span className="font-arabic text-xs">{validationError}</span>
               </div>
-            )}
-
-            {selectedImages.length > 0 && (
-              <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {selectedImages.map((item, idx) => (
-                  <div
-                    key={item.id}
-                    className="flex items-center gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/30 p-2.5 transition"
-                  >
-                    <div className="relative h-16 w-16 shrink-0 rounded-xl overflow-hidden border border-slate-200 bg-white">
-                      <img
-                        src={item.previewUrl}
-                        alt={`تصميم ${idx + 1}`}
-                        className="h-full w-full object-cover"
-                      />
-                      <span className="absolute bottom-1 right-1 flex h-5 w-5 items-center justify-center rounded-full bg-[#2DBE3C] text-white shadow">
-                        <CheckCircle2 className="h-3.5 w-3.5" />
-                      </span>
-                    </div>
-
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <p dir="ltr" className="font-latin text-xs text-slate-700 truncate text-right">
-                        {item.fileName}
-                      </p>
-                      <p className="font-arabic text-[11px] font-semibold text-[#2DBE3C]">
-                        جاهزة للإرسال عبر واتساب
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveImage(item.id)}
-                      aria-label="حذف الصورة"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-white border border-slate-200 text-slate-600 hover:bg-red-50 hover:text-red-600 cursor-pointer"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {selectedImages.length === 0 && (
-              <p className="mt-2 font-arabic text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                اختر صورة واحدة على الأقل لتفعيل زر الإرسال عبر واتساب
-              </p>
             )}
           </div>
 
@@ -394,7 +541,7 @@ export default function CustomOrderPage() {
               <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-center font-arabic text-xs text-amber-800">
                 رقم واتساب المتجر غير مضبوط حالياً في الإعدادات.
               </div>
-            ) : selectedImages.length > 0 ? (
+            ) : canSend ? (
               <div className="space-y-2">
                 <button
                   type="button"
@@ -404,9 +551,11 @@ export default function CustomOrderPage() {
                 >
                   <MessageCircle className="h-5 w-5 shrink-0" />
                   <span>
-                    {selectedImages.length > 1
-                      ? 'إرسال الصور والطلب عبر واتساب'
-                      : 'إرسال الصورة والطلب عبر واتساب'}
+                    {orderMode === 'description'
+                      ? 'إرسال الوصف والطلب عبر واتساب'
+                      : selectedImages.length > 1
+                        ? 'إرسال الصور والطلب عبر واتساب'
+                        : 'إرسال الصورة والطلب عبر واتساب'}
                   </span>
                 </button>
 
@@ -427,7 +576,7 @@ export default function CustomOrderPage() {
                         className="inline-flex items-center justify-center gap-1 rounded-full bg-[#2DBE3C] px-3.5 py-1 font-arabic text-xs text-white hover:brightness-105"
                       >
                         <MessageCircle className="h-3.5 w-3.5" />
-                        <span>فتح محادثة المتجر على واتساب</span>
+                        <span>فتح محادثة البائع على واتساب</span>
                       </a>
                     )}
                   </div>
@@ -436,18 +585,30 @@ export default function CustomOrderPage() {
             ) : (
               <button
                 type="button"
-                onClick={() => setValidationError('اختر صورة واحدة على الأقل')}
+                onClick={() =>
+                  setValidationError(
+                    orderMode === 'description'
+                      ? 'يرجى كتابة وصف لما تريد تصميمه قبل الإرسال'
+                      : 'اختر صورة واحدة على الأقل'
+                  )
+                }
                 className="w-full min-h-[52px] flex items-center justify-center gap-2 rounded-2xl px-4 py-3 font-arabic text-base sm:text-lg text-white opacity-60 cursor-not-allowed transition-all"
                 style={{ backgroundColor: 'var(--color-green-accent)' }}
               >
                 <MessageCircle className="h-5 w-5 shrink-0" />
-                <span>إرسال الصورة عبر واتساب</span>
+                <span>
+                  {orderMode === 'description'
+                    ? 'إرسال الوصف عبر واتساب'
+                    : 'إرسال الصورة عبر واتساب'}
+                </span>
               </button>
             )}
 
             {waFallbackUrl && !shareStatus && (
               <p className="font-arabic text-[11px] text-slate-500 text-center">
-                سيتم إرسال صورتك مع تفاصيل الطلب عبر واتساب
+                {orderMode === 'description'
+                  ? 'سيتم فتح واتساب مباشرة على محادثة البائع مع وصف طلبك'
+                  : 'سيتم فتح واتساب مباشرة على محادثة البائع مع صورتك وتفاصيل الطلب'}
               </p>
             )}
           </div>

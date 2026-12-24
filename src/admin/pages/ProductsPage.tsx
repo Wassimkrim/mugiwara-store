@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Copy, Edit3, Flame, Image as ImageIcon, Plus, Search, Trash2 } from 'lucide-react';
+import { Copy, Edit3, Flame, Image as ImageIcon, Plus, Search, Tag, Trash2 } from 'lucide-react';
 import ConfirmDialog from '../components/ConfirmDialog';
 import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
@@ -8,6 +8,7 @@ import ProductFormModal from './ProductFormModal';
 import {
   applyBulkDiscountRpc,
   bulkMoveProductsCategory,
+  bulkSetCategoryUnifiedPrice,
   bulkSetProductsActive,
   bulkUpdateProductSize,
   bulkUpdateProductVariantType,
@@ -97,6 +98,10 @@ export default function ProductsPage({
   const [bulkTypeId, setBulkTypeId] = useState('');
   const [bulkSizeName, setBulkSizeName] = useState('');
   const [bulkPct, setBulkPct] = useState(15);
+  const [unifiedCatId, setUnifiedCatId] = useState('');
+  const [unifiedPrice, setUnifiedPrice] = useState<number>(0);
+  const [unifiedSaving, setUnifiedSaving] = useState(false);
+  const [confirmUnifiedOpen, setConfirmUnifiedOpen] = useState(false);
   const [editing, setEditing] = useState<Partial<Product> | null>(null);
   const [confirmDeleteIds, setConfirmDeleteIds] = useState<string[] | null>(null);
 
@@ -169,6 +174,8 @@ export default function ProductsPage({
     setMoveCategoryId('');
     setBulkTypeId('');
     setBulkSizeName('');
+    setUnifiedCatId('');
+    setUnifiedPrice(0);
   };
 
   const noImageCountsBySection = useMemo(() => {
@@ -254,6 +261,40 @@ export default function ProductsPage({
       showToast('success', active ? 'تم إظهار المحدد' : 'تم إخفاء المحدد');
     } catch (e) {
       showToast('error', e instanceof Error ? e.message : 'تعذر التحديث');
+    }
+  };
+
+  const unifiedTargetCategory = useMemo(
+    () => sectionCategories.find((c) => c.id === unifiedCatId) || null,
+    [sectionCategories, unifiedCatId]
+  );
+
+  const unifiedTargetCount = useMemo(() => {
+    if (!unifiedCatId) return 0;
+    return products.filter(
+      (p) => p.section === activeSection && p.category_id === unifiedCatId
+    ).length;
+  }, [products, activeSection, unifiedCatId]);
+
+  const handleConfirmUnifiedPrice = async () => {
+    if (!unifiedCatId || !unifiedPrice || unifiedPrice <= 0) return;
+    setConfirmUnifiedOpen(false);
+    setUnifiedSaving(true);
+    try {
+      const updated = await bulkSetCategoryUnifiedPrice(
+        unifiedCatId,
+        unifiedPrice,
+        activeSection
+      );
+      await onRefresh();
+      showToast(
+        'success',
+        `تم توحيد سعر ${updated} منتج في الصنف "${unifiedTargetCategory?.name_ar || unifiedTargetCategory?.name || ''}" إلى ${unifiedPrice} DA`
+      );
+    } catch (e) {
+      showToast('error', e instanceof Error ? e.message : 'تعذر توحيد السعر');
+    } finally {
+      setUnifiedSaving(false);
     }
   };
 
@@ -495,6 +536,62 @@ export default function ProductsPage({
           </select>
         </div>
       </div>
+
+      {/* Unified Price per Category */}
+      {sectionCategories.length > 0 && (
+        <div className="rounded-2xl bg-white border border-slate-100 p-3 shadow-xs flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5 font-arabic text-xs font-bold text-[#1B5870] shrink-0">
+            <Tag className="h-4 w-4 text-[#00AEEF]" />
+            <span>سعر موحد لصنف:</span>
+          </div>
+
+          <select
+            value={unifiedCatId}
+            onChange={(e) => setUnifiedCatId(e.target.value)}
+            aria-label="اختر الصنف لتوحيد السعر"
+            className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-arabic text-xs text-slate-800"
+          >
+            <option value="">اختر صنفاً ({activeTabLabel})...</option>
+            {sectionCategories.map((c) => {
+              const cnt = products.filter(
+                (p) => p.section === activeSection && p.category_id === c.id
+              ).length;
+              return (
+                <option key={c.id} value={c.id}>
+                  {c.name} ({c.name_ar}) — {cnt} منتج
+                </option>
+              );
+            })}
+          </select>
+
+          <div className="flex items-center gap-1.5">
+            <NumberInput
+              min={1}
+              emptyFallback={0}
+              value={unifiedPrice > 0 ? unifiedPrice : null}
+              onValueChange={(v) => setUnifiedPrice(Math.max(0, Number(v) || 0))}
+              placeholder="السعر الموحد"
+              className="w-28 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 font-latin text-xs text-slate-800"
+            />
+            <span className="font-latin text-xs font-bold text-slate-500">DA</span>
+          </div>
+
+          <button
+            type="button"
+            disabled={!unifiedCatId || unifiedPrice <= 0 || unifiedTargetCount === 0 || unifiedSaving}
+            onClick={() => setConfirmUnifiedOpen(true)}
+            className="rounded-xl bg-[#00AEEF] px-3.5 py-1.5 font-arabic text-xs font-bold text-white hover:brightness-105 disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer transition"
+          >
+            {unifiedSaving ? 'جاري التحديث...' : 'تطبيق السعر الموحد'}
+          </button>
+
+          {unifiedCatId && (
+            <span className="font-arabic text-[11px] text-slate-500">
+              سيطبق على {unifiedTargetCount} منتج
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Bulk action bar */}
       {selectedIds.length > 0 && (
@@ -852,6 +949,14 @@ export default function ProductsPage({
         confirmLabel="حذف"
         onCancel={() => setConfirmDeleteIds(null)}
         onConfirm={confirmDelete}
+      />
+
+      <ConfirmDialog
+        open={confirmUnifiedOpen}
+        message={`هل تريد تعيين السعر الموحد ${unifiedPrice} DA لجميع المنتجات (${unifiedTargetCount} منتج) في الصنف "${unifiedTargetCategory?.name_ar || unifiedTargetCategory?.name || ''}"؟`}
+        confirmLabel="تطبيق السعر"
+        onCancel={() => setConfirmUnifiedOpen(false)}
+        onConfirm={handleConfirmUnifiedPrice}
       />
     </div>
   );

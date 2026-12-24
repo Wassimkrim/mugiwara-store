@@ -166,7 +166,7 @@ export default function ProductTypesPage({
             className="rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm"
           >
             <option value="mugs">أكواب (MUGS)</option>
-            <option value="poster">إطار (POSTER)</option>
+            <option value="poster">إطار (FRAME)</option>
             <option value="puzzle">إطارات سداسية (PUZZLE)</option>
           </select>
         </div>

@@ -318,7 +318,7 @@ function PageShellFrame({
                       <m.span
                         key={`${badgeBounceKey}-${totalCount}`}
                         initial={reduced ? { opacity: 0 } : { scale: 0.5, opacity: 0 }}
-                        animate={reduced ? { opacity: 1 } : { scale: [0.65, 1.24, 1], opacity: 1 }}
+                        animate={reduced ? { opacity: 1 } : { scale: 1, opacity: 1 }}
                         exit={{ opacity: 0 }}
                         transition={
                           reduced

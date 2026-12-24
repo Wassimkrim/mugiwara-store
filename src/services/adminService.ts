@@ -538,6 +538,28 @@ export async function bulkMoveProductsCategory(ids: string[], categoryId: string
   if (error) throw new Error(mapAdminDbError(error.message));
 }
 
+export async function bulkSetCategoryUnifiedPrice(
+  categoryId: string,
+  price: number,
+  section?: ProductSection
+): Promise<number> {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  const cleanPrice = Math.round(Number(price));
+  if (!categoryId || !Number.isFinite(cleanPrice) || cleanPrice <= 0) {
+    throw new Error('يرجى اختيار صنف وإدخال سعر صحيح أكبر من 0');
+  }
+  let query = supabase
+    .from('products')
+    .update({ price: cleanPrice })
+    .eq('category_id', categoryId);
+  if (section) {
+    query = query.eq('section', section);
+  }
+  const { data, error } = await query.select('id');
+  if (error) throw new Error(mapAdminDbError(error.message));
+  return data ? data.length : 0;
+}
+
 export async function applyColorsToProducts(ids: string[], colors: ProductColor[]) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('products').update({ colors }).in('id', ids);

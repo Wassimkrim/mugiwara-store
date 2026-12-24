@@ -38,21 +38,10 @@ export default function ProductVariantSelectors({
     setSizesOpen(false);
   }, [sizeOptions]);
 
-  const availSizes = sizeOptions.filter((s) => s.in_stock !== false);
-  const pricePool = availSizes.length > 0 ? availSizes : sizeOptions;
-  const baseSizeExtra =
-    pricePool.length > 0
-      ? Math.min(...pricePool.map((s) => Math.max(0, Number(s.extra) || 0)))
-      : 0;
-  const hasPriceDifferences = pricePool.some(
-    (s) => Math.max(0, Number(s.extra) || 0) !== baseSizeExtra
-  );
   const selectedSizeObj = selectedSizeName
     ? sizeOptions.find((s) => s.name === selectedSizeName) || null
     : null;
-  const selectedSizeDiff = selectedSizeObj
-    ? Math.max(0, (Number(selectedSizeObj.extra) || 0) - baseSizeExtra)
-    : 0;
+  void currency;
 
   return (
     <>
@@ -115,31 +104,25 @@ export default function ProductVariantSelectors({
             type="button"
             aria-expanded={sizesOpen}
             onClick={() => setSizesOpen((o) => !o)}
-            className="w-full min-h-[42px] flex items-center justify-between gap-2 rounded-full border border-[#8ED8F8] bg-[#F4FAFD] hover:border-[#00AEEF] px-4 py-2 transition-colors cursor-pointer"
+            className="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-full border border-[#8ED8F8] bg-[#F4FAFD] hover:border-[#00AEEF] px-4 py-2 transition-colors cursor-pointer"
           >
             <span className="font-arabic text-xs sm:text-sm font-bold text-[#1B5870] shrink-0">
-              اختيار المقاس
+              المقاس
             </span>
             <span className="flex items-center gap-1.5 min-w-0">
-              {selectedSizeName && (
+              {selectedSizeObj ? (
                 <span
                   dir="auto"
                   className={`truncate ${
-                    ARABIC_CHAR_RE.test(selectedSizeName)
-                      ? 'font-arabic font-bold text-xs'
-                      : 'font-latin font-extrabold uppercase text-[11px] sm:text-xs'
+                    ARABIC_CHAR_RE.test(selectedSizeObj.name)
+                      ? 'font-arabic font-bold text-xs sm:text-sm'
+                      : 'font-latin font-extrabold uppercase text-xs sm:text-[13px]'
                   } text-[#00A3E0]`}
                 >
-                  {selectedSizeName}
+                  {selectedSizeObj.name}
                 </span>
-              )}
-              {selectedSizeDiff > 0 && (
-                <span
-                  dir="ltr"
-                  className="shrink-0 rounded-full bg-[#00AEEF]/12 px-2 py-0.5 font-latin text-[10px] font-extrabold text-[#0088C2] tabular-nums"
-                >
-                  +{selectedSizeDiff} {currency}
-                </span>
+              ) : (
+                <span className="font-arabic text-xs text-slate-500">اختر المقاس</span>
               )}
               <ChevronDown
                 className={`h-4 w-4 text-[#00AEEF] shrink-0 transition-transform duration-200 ${
@@ -155,8 +138,6 @@ export default function ProductVariantSelectors({
                 const isSelected = selectedSizeName === sz.name;
                 const unavailable = sz.in_stock === false;
                 const hasArabic = ARABIC_CHAR_RE.test(sz.name);
-                const extraVal = Math.max(0, Number(sz.extra) || 0);
-                const diff = Math.max(0, extraVal - baseSizeExtra);
                 return (
                   <button
                     key={sz.name}
@@ -169,7 +150,7 @@ export default function ProductVariantSelectors({
                     title={unavailable ? 'غير متوفر' : sz.name}
                     aria-label={unavailable ? `${sz.name} — غير متوفر` : sz.name}
                     style={isSelected ? undefined : { color: '#00A3E0' }}
-                    className={`relative w-full min-h-[40px] flex items-center justify-between gap-2 overflow-hidden rounded-xl border px-3.5 py-2 transition-colors ${
+                    className={`relative w-full min-h-[44px] flex items-center justify-between gap-2 overflow-hidden rounded-xl border px-3.5 py-2.5 transition-colors ${
                       isSelected
                         ? 'border-[#00AEEF] bg-[#00AEEF] text-white shadow-xs cursor-pointer'
                         : unavailable
@@ -177,45 +158,31 @@ export default function ProductVariantSelectors({
                           : 'border-[#8ED8F8] bg-white hover:bg-[#F4FAFD] hover:border-[#00AEEF] cursor-pointer'
                     }`}
                   >
-                    <span
-                      dir="auto"
-                      className={`text-left ${
-                        hasArabic
-                          ? 'font-arabic font-bold text-xs sm:text-sm'
-                          : 'font-latin font-extrabold uppercase text-[11px] sm:text-xs'
-                      }`}
-                    >
-                      {sz.name}
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span
+                        className={`shrink-0 font-arabic text-[11px] font-bold ${
+                          isSelected ? 'text-white/90' : unavailable ? 'text-slate-400' : 'text-[#1B5870]/75'
+                        }`}
+                      >
+                        مقاس:
+                      </span>
+                      <span
+                        dir="auto"
+                        className={`text-left ${
+                          hasArabic
+                            ? 'font-arabic font-bold text-xs sm:text-sm'
+                            : 'font-latin font-extrabold uppercase text-xs sm:text-[13.5px] tracking-wide'
+                        }`}
+                      >
+                        {sz.name}
+                      </span>
                     </span>
                     <span className="flex items-center gap-2 shrink-0">
-                      {unavailable ? (
+                      {unavailable && (
                         <span className="font-arabic text-[11px] text-slate-500">
                           غير متوفر
                         </span>
-                      ) : hasPriceDifferences ? (
-                        diff > 0 ? (
-                          <span
-                            dir="ltr"
-                            className={`rounded-full px-2 py-0.5 font-latin text-[11px] font-extrabold tabular-nums ${
-                              isSelected
-                                ? 'bg-white/20 text-white'
-                                : 'bg-[#EBF7FD] text-[#1B5870]'
-                            }`}
-                          >
-                            +{diff} {currency}
-                          </span>
-                        ) : (
-                          <span
-                            className={`rounded-full px-2 py-0.5 font-arabic text-[10.5px] font-bold ${
-                              isSelected
-                                ? 'bg-white/20 text-white'
-                                : 'bg-slate-100 text-slate-600'
-                            }`}
-                          >
-                            السعر الأساسي
-                          </span>
-                        )
-                      ) : null}
+                      )}
                       {isSelected && <Check className="h-4 w-4 text-white shrink-0" />}
                     </span>
                   </button>
@@ -225,7 +192,8 @@ export default function ProductVariantSelectors({
           )}
 
           <p className="font-arabic text-xs sm:text-sm text-slate-600 leading-snug">
-            متوفر في {availableSizeCount} من {sizeOptions.length} خيارات
+            {selectedSizeObj ? `حجم المقاس: ${selectedSizeObj.name} — ` : ''}
+            متوفر في {availableSizeCount} من {sizeOptions.length} مقاسات
           </p>
         </div>
       )}

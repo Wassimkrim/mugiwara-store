@@ -32,7 +32,11 @@ import {
 import { isAbortError, stableHash } from '../lib/cache';
 import { useCategorySeo } from '../lib/seo';
 import { useAppReducedMotion, useSkipCategorySlide } from '../lib/motion';
-import { getOrderedSectionTypes, productMatchesTypeFilter } from '../lib/variants';
+import {
+  getOrderedSectionTypes,
+  productMatchesTypeFilter,
+  shuffleStableByKey,
+} from '../lib/variants';
 import { optimizeStorageUrl, productHasImage, shouldHideProductsWithoutImage } from '../lib/media';
 import { prefetchCategorySlug } from '../lib/prefetch';
 import { useDelayedFlag } from '../lib/useDelayedFlag';
@@ -71,7 +75,7 @@ function readCachedCategoryPageSnapshot(
     const types = getCachedSectionProductTypes(sectionMode);
     const prods = getCachedSectionProducts(sectionMode);
     const trending =
-      getCachedTrendingProducts({ section: sectionMode, limit: 9 }) || [];
+      getCachedTrendingProducts({ section: sectionMode, limit: 8 }) || [];
     return {
       activeCategory: null,
       sectionCategories: cats.filter((c) => c.section === sectionMode && c.active !== false),
@@ -95,7 +99,7 @@ function readCachedCategoryPageSnapshot(
         getCachedTrendingProducts({
           section: catSection,
           categoryId: resolved.id,
-          limit: 9,
+          limit: 8,
         }) || [];
       return {
         activeCategory: resolved,
@@ -173,10 +177,10 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   });
   const lastRouteKeyRef = useRef(`${sectionMode || ''}:${slug || ''}`);
 
+  const [shuffleSeed] = useState(() => Math.random());
   const [selectedSubFilterId, setSelectedSubFilterId] = useState<string | null>(null);
   const [selectedTypeId, setSelectedTypeId] = useState<string | null>(null);
-  const [visibleCount, setVisibleCount] = useState(12);
-  const [trendingVisible, setTrendingVisible] = useState(10);
+  const [visibleCount, setVisibleCount] = useState(10);
 
   const [cropQueue, setCropQueue] = useState<File[]>([]);
   const [customHexItems, setCustomHexItems] = useState<CroppedHexItem[]>([]);
@@ -251,7 +255,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             fetchSectionCategories(sectionMode, signal),
             fetchSectionProductTypes(sectionMode, signal),
             fetchSectionProducts({ section: sectionMode, signal }),
-            getTrendingProducts({ section: sectionMode, limit: 9, signal }),
+            getTrendingProducts({ section: sectionMode, limit: 8, signal }),
           ]);
           if (signal?.aborted) return;
           applyCategorySnapshot({
@@ -290,7 +294,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             getTrendingProducts({
               section: catSection,
               categoryId: cachedCat.id,
-              limit: 9,
+              limit: 8,
               signal,
             }),
           ]);
@@ -339,7 +343,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
           fetchCategorySubFilters(resolved.id, signal),
           fetchSectionProductTypes(catSection, signal),
           fetchSectionProducts({ section: catSection, categoryId: resolved.id, signal }),
-          getTrendingProducts({ section: catSection, categoryId: resolved.id, limit: 9, signal }),
+          getTrendingProducts({ section: catSection, categoryId: resolved.id, limit: 8, signal }),
         ]);
         if (signal?.aborted) return;
 
@@ -440,7 +444,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   useEffect(() => {
     setSelectedSubFilterId(null);
     setSelectedTypeId(null);
-    setVisibleCount(12);
+    setVisibleCount(10);
     setPendingSlug(null);
     pendingSlugRef.current = null;
     committedRef.current = false;
@@ -504,13 +508,14 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
       targetSection,
       !sectionMode ? activeCategory?.id : undefined
     );
-    return guarded.filter((p) => {
+    const matches = guarded.filter((p) => {
       if (hideNoImage && !productHasImage(p)) return false;
       if (selectedSubFilterId && p.sub_filter_id !== selectedSubFilterId) return false;
       if (selectedTypeId && !productMatchesTypeFilter(p, selectedTypeId)) return false;
       return true;
     });
-  }, [rawProducts, targetSection, sectionMode, activeCategory?.id, selectedSubFilterId, selectedTypeId, hideNoImage]);
+    return sectionMode ? shuffleStableByKey(matches, shuffleSeed) : matches;
+  }, [rawProducts, targetSection, sectionMode, activeCategory?.id, selectedSubFilterId, selectedTypeId, hideNoImage, shuffleSeed]);
 
   const guardedTrendingProducts = useMemo(() => {
     if (!targetSection) return [];
@@ -519,12 +524,13 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
       targetSection,
       !sectionMode ? activeCategory?.id : undefined
     );
-    return hideNoImage ? list.filter((p) => productHasImage(p)) : list;
+    const clean = hideNoImage ? list.filter((p) => productHasImage(p)) : list;
+    return clean.slice(0, 8);
   }, [trendingProducts, targetSection, sectionMode, activeCategory?.id, hideNoImage]);
 
   const sectionHeading = sectionMode
     ? sectionMode === 'poster'
-      ? 'POSTER'
+      ? 'FRAME'
       : sectionMode === 'puzzle'
       ? 'INFINITE PUZZEL'
       : 'Categories'
@@ -574,7 +580,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
   const handleSelectSubFilter = (subId: string | null) => {
     setSelectedSubFilterId(subId);
-    setVisibleCount(12);
+    setVisibleCount(10);
     if (subId) {
       setSearchParams({ sub: subId }, { replace: true });
     } else {
@@ -709,7 +715,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
           selectedTypeId={selectedTypeId}
           onSelectType={(typeId) => {
             setSelectedTypeId(typeId);
-            setVisibleCount(12);
+            setVisibleCount(10);
           }}
         />
       )}
@@ -837,11 +843,11 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
         <LoadMorePill
           visible={!pageLoading && visibleCount < filteredProducts.length}
-          onClick={() => setVisibleCount((c) => c + 12)}
+          onClick={() => setVisibleCount((c) => c + 10)}
         />
       </section>
 
-      {/* TRENDING section (hidden when RPC returns empty) */}
+      {/* TRENDING section (strictly capped to 8 items) */}
       {guardedTrendingProducts.length > 0 && (
         <section aria-label="Trending products" className="mt-6">
           <h2
@@ -852,7 +858,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
           </h2>
 
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
-            {guardedTrendingProducts.slice(0, trendingVisible).map((product, index) => (
+            {guardedTrendingProducts.map((product, index) => (
               <ProductCard
                 key={product.id}
                 product={product}
@@ -861,11 +867,6 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
               />
             ))}
           </div>
-
-          <LoadMorePill
-            visible={trendingVisible < guardedTrendingProducts.length}
-            onClick={() => setTrendingVisible((c) => c + 10)}
-          />
         </section>
       )}
 

@@ -2,7 +2,7 @@ import React, { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Plus } from 'lucide-react';
 import { m } from 'motion/react';
-import type { Product, ProductType } from '../types/store';
+import type { Product, ProductSizeOption, ProductType } from '../types/store';
 import { useCart } from '../context/CartContext';
 import { useStore } from '../context/StoreContext';
 import { optimizeStorageUrl } from '../lib/media';
@@ -14,9 +14,11 @@ import {
   getDefaultProductSize,
   getOptionPrimaryImage,
   getProductVariants,
+  type ResolvedVariantOption,
 } from '../lib/variants';
 import { getCachedSectionProductTypes } from '../services/products';
 import HexImage from './puzzle/HexImage';
+import QuickVariantModal from './QuickVariantModal';
 
 interface ProductCardProps {
   product: Product;
@@ -41,6 +43,7 @@ export default function ProductCard({
   const prefersReducedMotion = useAppReducedMotion();
   const imgBoxRef = useRef<HTMLDivElement | null>(null);
   const [plusRotated, setPlusRotated] = useState(false);
+  const [quickPickOpen, setQuickPickOpen] = useState(false);
 
   const resolvedTypes = productTypes ?? getCachedSectionProductTypes(product.section);
   const availableVariants = getAvailableProductVariants(product, resolvedTypes);
@@ -66,20 +69,12 @@ export default function ProductCard({
     ? `/product/${product.id}?type=${encodeURIComponent(selectedTypeId)}`
     : `/product/${product.id}`;
 
-  const handleAdd = (e: React.MouseEvent) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (!product.in_stock) return;
-
-    // Pick selected type variant if active & available, otherwise default variant
-    const matchingSelectedVariant = selectedTypeId
-      ? availableVariants.find((v) => v.productType.id === selectedTypeId) || null
-      : null;
-    const defaultVariant =
-      matchingSelectedVariant || (availableVariants.length > 0 ? availableVariants[0] : null);
-    const variantAvailableSizes = getAvailableProductSizes(product, defaultVariant?.variant);
-    const cartDefaultSize = getDefaultProductSize(variantAvailableSizes);
-
+  const commitAddToCart = (
+    chosenVariant: ResolvedVariantOption | null,
+    chosenSize: ProductSizeOption | null
+  ) => {
+    const chosenVariantImg = chosenVariant ? getOptionPrimaryImage(chosenVariant.variant) : undefined;
+    const chosenSizeImg = chosenSize ? getOptionPrimaryImage(chosenSize) : undefined;
     setPlusRotated(true);
     addToCart(
       product,
@@ -87,24 +82,44 @@ export default function ProductCard({
       imgBoxRef.current,
       cartIconRef.current,
       undefined,
-      defaultVariant
+      chosenVariant
         ? {
-            type_id: defaultVariant.productType.id,
-            name: defaultVariant.productType.name,
-            extra: defaultVariant.extra,
-            image: getOptionPrimaryImage(defaultVariant.variant),
+            type_id: chosenVariant.productType.id,
+            name: chosenVariant.productType.name,
+            extra: chosenVariant.extra,
+            image: chosenVariantImg,
           }
         : undefined,
-      cartDefaultSize
+      chosenSize
         ? {
-            name: cartDefaultSize.name,
-            extra: cartDefaultSize.extra,
-            image: getOptionPrimaryImage(cartDefaultSize),
+            name: chosenSize.name,
+            extra: chosenSize.extra,
+            image: chosenSizeImg,
           }
         : undefined,
-      rawMainImage || undefined
+      chosenSizeImg || chosenVariantImg || rawMainImage || undefined
     );
     window.setTimeout(() => setPlusRotated(false), 350);
+  };
+
+  const handleAdd = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!product.in_stock) return;
+
+    const hasTypes = availableVariants.length > 0;
+    const baseSizes = getAvailableProductSizes(product, null);
+    const anyVariantHasSizes = availableVariants.some(
+      (opt) => getAvailableProductSizes(product, opt.variant).length > 0
+    );
+    const hasSizes = baseSizes.length > 0 || anyVariantHasSizes;
+
+    if (hasTypes || hasSizes) {
+      setQuickPickOpen(true);
+      return;
+    }
+
+    commitAddToCart(null, null);
   };
 
   const isPoster = product.section === 'poster';
@@ -243,6 +258,20 @@ export default function ProductCard({
           </p>
         </Link>
       </div>
+
+      {quickPickOpen && (
+        <QuickVariantModal
+          open={quickPickOpen}
+          product={product}
+          availableVariants={availableVariants}
+          currency={currency}
+          onClose={() => setQuickPickOpen(false)}
+          onComplete={(chosenVariant, chosenSize) => {
+            setQuickPickOpen(false);
+            commitAddToCart(chosenVariant, chosenSize);
+          }}
+        />
+      )}
     </m.div>
   );
 }

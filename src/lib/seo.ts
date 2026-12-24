@@ -131,7 +131,7 @@ export function buildProductSeo(params: {
   if (!product) {
     return {
       title: `Product Not Found | ${storeName}`,
-      description: `Discover custom printed mugs, posters and infinite puzzle frames at ${storeName}.`,
+      description: `Discover custom printed mugs, frames and infinite puzzle frames at ${storeName}.`,
       image: params.fallbackImage,
       imageAlt: storeName,
       type: 'website',
