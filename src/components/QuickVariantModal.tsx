@@ -108,7 +108,7 @@ export default function QuickVariantModal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center bg-black/50 backdrop-blur-[2px] p-0 sm:p-4"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-black/50 backdrop-blur-[2px] p-4"
       onClick={(e) => {
         e.stopPropagation();
         onClose();
@@ -119,7 +119,7 @@ export default function QuickVariantModal({
     >
       <div
         dir="rtl"
-        className="w-full sm:max-w-md rounded-t-[26px] sm:rounded-[26px] bg-white p-4 sm:p-5 shadow-2xl border border-white max-h-[85vh] overflow-y-auto space-y-4"
+        className="w-full max-w-[390px] sm:max-w-md rounded-[26px] bg-white p-4 sm:p-5 shadow-2xl border border-white max-h-[85vh] overflow-y-auto space-y-4"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}

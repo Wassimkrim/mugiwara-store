@@ -8,8 +8,8 @@ import ProductFormModal from './ProductFormModal';
 import {
   applyBulkDiscountRpc,
   bulkMoveProductsCategory,
-  bulkSetCategoryUnifiedPrice,
   bulkSetProductsActive,
+  bulkSetProductsUnifiedPrice,
   bulkUpdateProductSize,
   bulkUpdateProductVariantType,
   clearBulkDiscountRpc,
@@ -99,6 +99,8 @@ export default function ProductsPage({
   const [bulkSizeName, setBulkSizeName] = useState('');
   const [bulkPct, setBulkPct] = useState(15);
   const [unifiedCatId, setUnifiedCatId] = useState('');
+  const [unifiedSubFilterId, setUnifiedSubFilterId] = useState('');
+  const [unifiedTypeId, setUnifiedTypeId] = useState('');
   const [unifiedPrice, setUnifiedPrice] = useState<number>(0);
   const [unifiedSaving, setUnifiedSaving] = useState(false);
   const [confirmUnifiedOpen, setConfirmUnifiedOpen] = useState(false);
@@ -175,6 +177,8 @@ export default function ProductsPage({
     setBulkTypeId('');
     setBulkSizeName('');
     setUnifiedCatId('');
+    setUnifiedSubFilterId('');
+    setUnifiedTypeId('');
     setUnifiedPrice(0);
   };
 
@@ -265,31 +269,78 @@ export default function ProductsPage({
   };
 
   const unifiedTargetCategory = useMemo(
-    () => sectionCategories.find((c) => c.id === unifiedCatId) || null,
+    () =>
+      unifiedCatId && unifiedCatId !== 'all'
+        ? sectionCategories.find((c) => c.id === unifiedCatId) || null
+        : null,
     [sectionCategories, unifiedCatId]
   );
 
-  const unifiedTargetCount = useMemo(() => {
-    if (!unifiedCatId) return 0;
-    return products.filter(
-      (p) => p.section === activeSection && p.category_id === unifiedCatId
-    ).length;
-  }, [products, activeSection, unifiedCatId]);
+  const unifiedAvailableSubFilters = useMemo(() => {
+    if (!unifiedCatId || unifiedCatId === 'all') return [];
+    return subFilters
+      .filter((sf) => sf.category_id === unifiedCatId)
+      .slice()
+      .sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+  }, [subFilters, unifiedCatId]);
+
+  const unifiedTargetSubFilter = useMemo(
+    () =>
+      unifiedSubFilterId
+        ? unifiedAvailableSubFilters.find((sf) => sf.id === unifiedSubFilterId) || null
+        : null,
+    [unifiedAvailableSubFilters, unifiedSubFilterId]
+  );
+
+  const unifiedTargetType = useMemo(
+    () =>
+      unifiedTypeId
+        ? allSectionTypesForFilter.find((pt) => pt.id === unifiedTypeId) || null
+        : null,
+    [allSectionTypesForFilter, unifiedTypeId]
+  );
+
+  const unifiedTargetProducts = useMemo(() => {
+    if (!unifiedCatId) return [];
+    return products.filter((p) => {
+      if (p.section !== activeSection) return false;
+      if (unifiedCatId !== 'all' && p.category_id !== unifiedCatId) return false;
+      if (unifiedSubFilterId && p.sub_filter_id !== unifiedSubFilterId) return false;
+      if (unifiedTypeId && !productMatchesTypeFilter(p, unifiedTypeId)) return false;
+      return true;
+    });
+  }, [products, activeSection, unifiedCatId, unifiedSubFilterId, unifiedTypeId]);
+
+  const unifiedTargetCount = unifiedTargetProducts.length;
+
+  const unifiedScopeLabel = useMemo(() => {
+    const parts: string[] = [];
+    const currentTabLabel = SECTION_TABS.find((t) => t.key === activeSection)?.label || '';
+    if (unifiedCatId === 'all') {
+      parts.push(`كل أصناف ${currentTabLabel}`);
+    } else if (unifiedTargetCategory) {
+      parts.push(unifiedTargetCategory.name_ar || unifiedTargetCategory.name);
+    }
+    if (unifiedTargetSubFilter) {
+      parts.push(`تصنيف: ${unifiedTargetSubFilter.name}`);
+    }
+    if (unifiedTargetType) {
+      parts.push(`النوع: ${unifiedTargetType.name}`);
+    }
+    return parts.join(' • ');
+  }, [unifiedCatId, activeSection, unifiedTargetCategory, unifiedTargetSubFilter, unifiedTargetType]);
 
   const handleConfirmUnifiedPrice = async () => {
-    if (!unifiedCatId || !unifiedPrice || unifiedPrice <= 0) return;
+    if (!unifiedCatId || !unifiedPrice || unifiedPrice <= 0 || unifiedTargetCount === 0) return;
     setConfirmUnifiedOpen(false);
     setUnifiedSaving(true);
     try {
-      const updated = await bulkSetCategoryUnifiedPrice(
-        unifiedCatId,
-        unifiedPrice,
-        activeSection
-      );
+      const targetIds = unifiedTargetProducts.map((p) => p.id);
+      const updated = await bulkSetProductsUnifiedPrice(targetIds, unifiedPrice);
       await onRefresh();
       showToast(
         'success',
-        `تم توحيد سعر ${updated} منتج في الصنف "${unifiedTargetCategory?.name_ar || unifiedTargetCategory?.name || ''}" إلى ${unifiedPrice} DA`
+        `تم توحيد سعر ${updated} منتج (${unifiedScopeLabel}) إلى ${unifiedPrice} DA`
       );
     } catch (e) {
       showToast('error', e instanceof Error ? e.message : 'تعذر توحيد السعر');
@@ -537,21 +588,27 @@ export default function ProductsPage({
         </div>
       </div>
 
-      {/* Unified Price per Category */}
-      {sectionCategories.length > 0 && (
+      {/* Unified Price per Category / Sub-filter / Product Type */}
+      {(sectionCategories.length > 0 || allSectionTypesForFilter.length > 0) && (
         <div className="rounded-2xl bg-white border border-slate-100 p-3 shadow-xs flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-1.5 font-arabic text-xs font-bold text-[#1B5870] shrink-0">
             <Tag className="h-4 w-4 text-[#00AEEF]" />
-            <span>سعر موحد لصنف:</span>
+            <span>سعر موحد:</span>
           </div>
 
           <select
             value={unifiedCatId}
-            onChange={(e) => setUnifiedCatId(e.target.value)}
+            onChange={(e) => {
+              setUnifiedCatId(e.target.value);
+              setUnifiedSubFilterId('');
+            }}
             aria-label="اختر الصنف لتوحيد السعر"
             className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-arabic text-xs text-slate-800"
           >
             <option value="">اختر صنفاً ({activeTabLabel})...</option>
+            <option value="all">
+              كل الأصناف ({countsBySection[activeSection]} منتج)
+            </option>
             {sectionCategories.map((c) => {
               const cnt = products.filter(
                 (p) => p.section === activeSection && p.category_id === c.id
@@ -563,6 +620,54 @@ export default function ProductsPage({
               );
             })}
           </select>
+
+          {unifiedAvailableSubFilters.length > 0 && (
+            <select
+              value={unifiedSubFilterId}
+              onChange={(e) => setUnifiedSubFilterId(e.target.value)}
+              aria-label="اختر التصنيف الفرعي لتوحيد السعر"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-arabic text-xs text-slate-800"
+            >
+              <option value="">كل التصنيفات الفرعية</option>
+              {unifiedAvailableSubFilters.map((sf) => {
+                const cnt = products.filter(
+                  (p) =>
+                    p.section === activeSection &&
+                    p.category_id === unifiedCatId &&
+                    p.sub_filter_id === sf.id
+                ).length;
+                return (
+                  <option key={sf.id} value={sf.id}>
+                    {sf.name} — {cnt} منتج
+                  </option>
+                );
+              })}
+            </select>
+          )}
+
+          {unifiedCatId && allSectionTypesForFilter.length > 0 && (
+            <select
+              value={unifiedTypeId}
+              onChange={(e) => setUnifiedTypeId(e.target.value)}
+              aria-label="اختر النوع لتوحيد السعر"
+              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-arabic text-xs text-slate-800"
+            >
+              <option value="">كل الأنواع</option>
+              {allSectionTypesForFilter.map((pt) => {
+                const cnt = products.filter((p) => {
+                  if (p.section !== activeSection) return false;
+                  if (unifiedCatId !== 'all' && p.category_id !== unifiedCatId) return false;
+                  if (unifiedSubFilterId && p.sub_filter_id !== unifiedSubFilterId) return false;
+                  return productMatchesTypeFilter(p, pt.id);
+                }).length;
+                return (
+                  <option key={pt.id} value={pt.id}>
+                    {pt.name} ({pt.name_ar}) — {cnt} منتج
+                  </option>
+                );
+              })}
+            </select>
+          )}
 
           <div className="flex items-center gap-1.5">
             <NumberInput
@@ -953,7 +1058,7 @@ export default function ProductsPage({
 
       <ConfirmDialog
         open={confirmUnifiedOpen}
-        message={`هل تريد تعيين السعر الموحد ${unifiedPrice} DA لجميع المنتجات (${unifiedTargetCount} منتج) في الصنف "${unifiedTargetCategory?.name_ar || unifiedTargetCategory?.name || ''}"؟`}
+        message={`هل تريد تعيين السعر الموحد ${unifiedPrice} DA لجميع المنتجات المطابقة (${unifiedTargetCount} منتج) في "${unifiedScopeLabel}"؟`}
         confirmLabel="تطبيق السعر"
         onCancel={() => setConfirmUnifiedOpen(false)}
         onConfirm={handleConfirmUnifiedPrice}

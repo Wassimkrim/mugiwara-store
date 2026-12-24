@@ -560,6 +560,24 @@ export async function bulkSetCategoryUnifiedPrice(
   return data ? data.length : 0;
 }
 
+export async function bulkSetProductsUnifiedPrice(
+  ids: string[],
+  price: number
+): Promise<number> {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  const cleanPrice = Math.round(Number(price));
+  if (ids.length === 0 || !Number.isFinite(cleanPrice) || cleanPrice <= 0) {
+    throw new Error('يرجى تحديد منتجات وإدخال سعر صحيح أكبر من 0');
+  }
+  const { data, error } = await supabase
+    .from('products')
+    .update({ price: cleanPrice })
+    .in('id', ids)
+    .select('id');
+  if (error) throw new Error(mapAdminDbError(error.message));
+  return data ? data.length : 0;
+}
+
 export async function applyColorsToProducts(ids: string[], colors: ProductColor[]) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('products').update({ colors }).in('id', ids);
