@@ -117,7 +117,7 @@ function PageShellFrame({
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-x-0 top-0 z-0 overflow-hidden"
-        style={{ height: '100dvh' }}
+        style={{ height: '100dvh', contain: 'strict' }}
       >
         <div
           className={`relative w-full h-full scale-[1.04] ${shouldDriftBg ? 'mgw-bg-drift' : ''}`}
@@ -169,7 +169,9 @@ function PageShellFrame({
           skyBubbles.map((b, idx) => (
             <span
               key={idx}
-              className="mgw-bubble-rise absolute top-0 rounded-full"
+              className={`mgw-bubble-rise absolute top-0 rounded-full ${
+                idx >= 3 ? 'hidden sm:block' : ''
+              }`}
               style={
                 {
                   left: b.left,
@@ -195,7 +197,7 @@ function PageShellFrame({
         <header dir="ltr" className="sticky top-2.5 z-40 mb-3">
           <div
             className={`relative mx-auto h-[56px] sm:h-[64px] rounded-full px-2.5 sm:px-5 transition-colors duration-200 ${
-              scrolled ? 'backdrop-blur-md' : 'backdrop-blur-xs'
+              scrolled ? 'backdrop-blur-xs sm:backdrop-blur-md' : 'backdrop-blur-xs'
             }`}
             style={{
               backgroundColor: scrolled
@@ -223,6 +225,7 @@ function PageShellFrame({
                       width={56}
                       height={56}
                       fetchPriority="high"
+                      decoding="async"
                       className="mgw-logo-float h-11 w-11 sm:h-14 sm:w-14 object-contain drop-shadow"
                     />
                   </Link>
@@ -240,6 +243,7 @@ function PageShellFrame({
                     width={56}
                     height={56}
                     fetchPriority="high"
+                    decoding="async"
                     className="mgw-logo-float h-10 w-10 sm:h-14 sm:w-14 object-contain drop-shadow"
                   />
                 </Link>
@@ -343,7 +347,7 @@ function PageShellFrame({
       </div>
 
       {/* Fly-to-cart animated orbs */}
-      <div className="pointer-events-none fixed inset-0 z-50">
+      <div className="pointer-events-none fixed inset-0 z-50" style={{ contain: 'layout style' }}>
         {flyingDots.map((dot) => (
           <m.div
             key={dot.id}

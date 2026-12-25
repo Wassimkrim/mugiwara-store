@@ -230,6 +230,7 @@ a,
 .mgw-shine-sweep {
   position: relative;
   overflow: hidden;
+  contain: layout paint;
 }
 
 .mgw-shine-sweep::after {
@@ -389,6 +390,12 @@ a,
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Skip layout/paint for off-screen sections safely below the fold */
+.mgw-cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
 }
 
 /* Hexagon shadow-only hover & press interaction (never animates filter) */

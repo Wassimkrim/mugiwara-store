@@ -76,6 +76,11 @@ export default defineConfig(() => {
                 test: /[\\/]node_modules[\\/](motion|framer-motion)[\\/]/,
                 priority: 20,
               },
+              {
+                name: 'vendor-icons',
+                test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+                priority: 15,
+              },
             ],
           },
         },

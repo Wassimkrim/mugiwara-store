@@ -9,6 +9,7 @@ import {
   applyBulkDiscountRpc,
   bulkMoveProductsCategory,
   bulkSetProductsActive,
+  bulkSetProductsSizeUnifiedPrice,
   bulkSetProductsUnifiedPrice,
   bulkUpdateProductSize,
   bulkUpdateProductVariantType,
@@ -101,6 +102,7 @@ export default function ProductsPage({
   const [unifiedCatId, setUnifiedCatId] = useState('');
   const [unifiedSubFilterId, setUnifiedSubFilterId] = useState('');
   const [unifiedTypeId, setUnifiedTypeId] = useState('');
+  const [unifiedSizeName, setUnifiedSizeName] = useState('');
   const [unifiedPrice, setUnifiedPrice] = useState<number>(0);
   const [unifiedSaving, setUnifiedSaving] = useState(false);
   const [confirmUnifiedOpen, setConfirmUnifiedOpen] = useState(false);
@@ -179,6 +181,7 @@ export default function ProductsPage({
     setUnifiedCatId('');
     setUnifiedSubFilterId('');
     setUnifiedTypeId('');
+    setUnifiedSizeName('');
     setUnifiedPrice(0);
   };
 
@@ -300,7 +303,7 @@ export default function ProductsPage({
     [allSectionTypesForFilter, unifiedTypeId]
   );
 
-  const unifiedTargetProducts = useMemo(() => {
+  const unifiedScopeBaseProducts = useMemo(() => {
     if (!unifiedCatId) return [];
     return products.filter((p) => {
       if (p.section !== activeSection) return false;
@@ -310,6 +313,63 @@ export default function ProductsPage({
       return true;
     });
   }, [products, activeSection, unifiedCatId, unifiedSubFilterId, unifiedTypeId]);
+
+  const unifiedAvailableSizes = useMemo(() => {
+    if (!unifiedCatId) return [];
+    const counts = new Map<string, { label: string; count: number }>();
+    const addProductSize = (rawName: string, seen: Set<string>) => {
+      const clean = rawName?.trim();
+      if (!clean) return;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) return;
+      seen.add(key);
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(key, { label: clean, count: 1 });
+      }
+    };
+    for (const p of unifiedScopeBaseProducts) {
+      const seen = new Set<string>();
+      if (unifiedTypeId && Array.isArray(p.variants)) {
+        const matchedVariant = p.variants.find((v) => v.type_id === unifiedTypeId);
+        if (matchedVariant && Array.isArray(matchedVariant.sizes) && matchedVariant.sizes.length > 0) {
+          for (const sz of matchedVariant.sizes) addProductSize(sz.name, seen);
+        } else if (Array.isArray(p.sizes)) {
+          for (const sz of p.sizes) addProductSize(sz.name, seen);
+        }
+      } else {
+        if (Array.isArray(p.sizes)) {
+          for (const sz of p.sizes) addProductSize(sz.name, seen);
+        }
+        if (Array.isArray(p.variants)) {
+          for (const v of p.variants) {
+            if (Array.isArray(v?.sizes)) {
+              for (const sz of v.sizes) addProductSize(sz.name, seen);
+            }
+          }
+        }
+      }
+    }
+    return Array.from(counts.values());
+  }, [unifiedCatId, unifiedScopeBaseProducts, unifiedTypeId]);
+
+  const unifiedTargetProducts = useMemo(() => {
+    if (!unifiedCatId) return [];
+    if (!unifiedSizeName) return unifiedScopeBaseProducts;
+    const targetKey = unifiedSizeName.trim().toLowerCase();
+    return unifiedScopeBaseProducts.filter((p) => {
+      if (unifiedTypeId && Array.isArray(p.variants)) {
+        const matchedVariant = p.variants.find((v) => v.type_id === unifiedTypeId);
+        if (matchedVariant && Array.isArray(matchedVariant.sizes) && matchedVariant.sizes.length > 0) {
+          return matchedVariant.sizes.some((s) => s.name.trim().toLowerCase() === targetKey);
+        }
+        return Array.isArray(p.sizes) && p.sizes.some((s) => s.name.trim().toLowerCase() === targetKey);
+      }
+      return productMatchesSizeFilter(p, unifiedSizeName);
+    });
+  }, [unifiedCatId, unifiedScopeBaseProducts, unifiedSizeName, unifiedTypeId]);
 
   const unifiedTargetCount = unifiedTargetProducts.length;
 
@@ -327,16 +387,35 @@ export default function ProductsPage({
     if (unifiedTargetType) {
       parts.push(`النوع: ${unifiedTargetType.name}`);
     }
+    if (unifiedSizeName) {
+      parts.push(`المقاس: ${unifiedSizeName}`);
+    }
     return parts.join(' • ');
-  }, [unifiedCatId, activeSection, unifiedTargetCategory, unifiedTargetSubFilter, unifiedTargetType]);
+  }, [
+    unifiedCatId,
+    activeSection,
+    unifiedTargetCategory,
+    unifiedTargetSubFilter,
+    unifiedTargetType,
+    unifiedSizeName,
+  ]);
 
   const handleConfirmUnifiedPrice = async () => {
     if (!unifiedCatId || !unifiedPrice || unifiedPrice <= 0 || unifiedTargetCount === 0) return;
     setConfirmUnifiedOpen(false);
     setUnifiedSaving(true);
     try {
-      const targetIds = unifiedTargetProducts.map((p) => p.id);
-      const updated = await bulkSetProductsUnifiedPrice(targetIds, unifiedPrice);
+      const updated = unifiedSizeName
+        ? await bulkSetProductsSizeUnifiedPrice(
+            unifiedTargetProducts,
+            unifiedSizeName,
+            unifiedPrice,
+            unifiedTypeId || undefined
+          )
+        : await bulkSetProductsUnifiedPrice(
+            unifiedTargetProducts.map((p) => p.id),
+            unifiedPrice
+          );
       await onRefresh();
       showToast(
         'success',
@@ -601,6 +680,7 @@ export default function ProductsPage({
             onChange={(e) => {
               setUnifiedCatId(e.target.value);
               setUnifiedSubFilterId('');
+              setUnifiedSizeName('');
             }}
             aria-label="اختر الصنف لتوحيد السعر"
             className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-arabic text-xs text-slate-800"
@@ -624,7 +704,10 @@ export default function ProductsPage({
           {unifiedAvailableSubFilters.length > 0 && (
             <select
               value={unifiedSubFilterId}
-              onChange={(e) => setUnifiedSubFilterId(e.target.value)}
+              onChange={(e) => {
+                setUnifiedSubFilterId(e.target.value);
+                setUnifiedSizeName('');
+              }}
               aria-label="اختر التصنيف الفرعي لتوحيد السعر"
               className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-arabic text-xs text-slate-800"
             >
@@ -648,7 +731,10 @@ export default function ProductsPage({
           {unifiedCatId && allSectionTypesForFilter.length > 0 && (
             <select
               value={unifiedTypeId}
-              onChange={(e) => setUnifiedTypeId(e.target.value)}
+              onChange={(e) => {
+                setUnifiedTypeId(e.target.value);
+                setUnifiedSizeName('');
+              }}
               aria-label="اختر النوع لتوحيد السعر"
               className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 font-arabic text-xs text-slate-800"
             >
@@ -666,6 +752,22 @@ export default function ProductsPage({
                   </option>
                 );
               })}
+            </select>
+          )}
+
+          {unifiedCatId && unifiedAvailableSizes.length > 0 && (
+            <select
+              value={unifiedSizeName}
+              onChange={(e) => setUnifiedSizeName(e.target.value)}
+              aria-label="اختر المقاس لتوحيد السعر"
+              className="rounded-xl border border-[#8ED8F8] bg-[#F4FAFD] px-2.5 py-1.5 font-arabic text-xs font-bold text-[#1B5870]"
+            >
+              <option value="">كل المقاسات (السعر الأساسي)</option>
+              {unifiedAvailableSizes.map((sz) => (
+                <option key={sz.label} value={sz.label}>
+                  مقاس: {sz.label} — {sz.count} منتج
+                </option>
+              ))}
             </select>
           )}
 

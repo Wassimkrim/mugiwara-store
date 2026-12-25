@@ -517,7 +517,7 @@ export default function HomePage() {
 
         {/* TRENDING section capped strictly to 8 items */}
         {displayedTrending.length > 0 && (
-          <section aria-label="Trending products" className="mt-6">
+          <section aria-label="Trending products" className="mt-6 mgw-cv-auto">
             <h2
               className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
               style={{ color: 'var(--color-red-accent)' }}
@@ -532,6 +532,7 @@ export default function HomePage() {
                   product={product}
                   productTypes={mugsProductTypes}
                   index={index}
+                  prioritize={false}
                 />
               ))}
             </div>

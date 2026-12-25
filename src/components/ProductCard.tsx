@@ -25,6 +25,7 @@ interface ProductCardProps {
   productTypes?: ProductType[];
   selectedTypeId?: string | null;
   index?: number;
+  prioritize?: boolean;
 }
 
 export function computeDiscountPercent(price: number, oldPrice: number | null): number {
@@ -37,6 +38,7 @@ export default function ProductCard({
   productTypes,
   selectedTypeId = null,
   index = 0,
+  prioritize = true,
 }: ProductCardProps) {
   const { addToCart } = useCart();
   const { settings, cartIconRef } = useStore();
@@ -188,8 +190,8 @@ export default function ProductCard({
                     alt={product.name}
                     width={500}
                     height={500}
-                    loading={index < 2 ? 'eager' : 'lazy'}
-                    fetchPriority={index === 0 ? 'high' : undefined}
+                    loading={prioritize && index < 2 ? 'eager' : 'lazy'}
+                    fetchPriority={prioritize && index === 0 ? 'high' : undefined}
                     decoding="async"
                     referrerPolicy="no-referrer"
                     className={imageHoverClass}

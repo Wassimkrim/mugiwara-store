@@ -124,7 +124,13 @@ export function applyDynamicTheme(settings: StoreSettings) {
       : 0;
   root.style.setProperty('--font-arabic-tracking', `${arabicTracking}em`);
   if (typeof window !== 'undefined') {
-    localStorage.removeItem('mugiwara_font_scale');
+    try {
+      if (localStorage.getItem('mugiwara_font_scale') !== null) {
+        localStorage.removeItem('mugiwara_font_scale');
+      }
+    } catch {
+      // Ignore storage access restrictions
+    }
   }
   const fontScale = typeof settings.font_scale === 'number' ? settings.font_scale : 1;
   root.style.setProperty('--font-scale', String(fontScale));

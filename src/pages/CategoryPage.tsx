@@ -849,7 +849,10 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
       {/* TRENDING section (strictly capped to 8 items) */}
       {guardedTrendingProducts.length > 0 && (
-        <section aria-label="Trending products" className="mt-6">
+        <section
+          aria-label="Trending products"
+          className={`mt-6 ${targetSection === 'puzzle' ? '' : 'mgw-cv-auto'}`}
+        >
           <h2
             className="font-latin text-2xl sm:text-3xl uppercase tracking-tight mb-2"
             style={{ color: 'var(--color-red-accent)' }}
@@ -864,6 +867,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
                 product={product}
                 productTypes={sectionProductTypes}
                 index={index}
+                prioritize={false}
               />
             ))}
           </div>

@@ -578,6 +578,274 @@ export async function bulkSetProductsUnifiedPrice(
   return data ? data.length : 0;
 }
 
+function normalizeSizeKey(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+export async function bulkSetProductsSizeUnifiedPrice(
+  products: Product[],
+  sizeName: string,
+  targetPrice: number,
+  typeId?: string
+): Promise<number> {
+  if (!supabase) throw new Error('Supabase غير متصل');
+  const cleanPrice = Math.round(Number(targetPrice));
+  const targetKey = normalizeSizeKey(sizeName);
+  if (
+    products.length === 0 ||
+    !targetKey ||
+    !Number.isFinite(cleanPrice) ||
+    cleanPrice <= 0
+  ) {
+    throw new Error('يرجى اختيار مقاس ومنتجات وإدخال سعر صحيح أكبر من 0');
+  }
+
+  let updatedCount = 0;
+
+  const updates: Array<{
+    id: string;
+    patch: {
+      price?: number;
+      sizes?: ProductSizeOption[];
+      variants?: ProductVariant[];
+    };
+  }> = [];
+
+  for (const product of products) {
+    let nextPrice = Math.max(0, Number(product.price) || 0);
+    let priceChanged = false;
+    let sizesChanged = false;
+    let variantsChanged = false;
+
+    const hasTopSizes = Array.isArray(product.sizes) && product.sizes.length > 0;
+    const hasVariants = Array.isArray(product.variants) && product.variants.length > 0;
+
+    let nextSizes: ProductSizeOption[] | undefined = hasTopSizes
+      ? product.sizes!.map((s) => ({ ...s }))
+      : undefined;
+    let nextVariants: ProductVariant[] | undefined = hasVariants
+      ? product.variants!.map((v) => ({
+          ...v,
+          ...(Array.isArray(v.sizes) ? { sizes: v.sizes.map((s) => ({ ...s })) } : {}),
+        }))
+      : undefined;
+
+    const raiseOtherPricesBy = (delta: number, skipVariantIndex?: number) => {
+      if (delta <= 0) return;
+      if (nextSizes) {
+        for (const s of nextSizes) {
+          if (normalizeSizeKey(s.name) !== targetKey) {
+            s.extra = Math.max(0, Number(s.extra) || 0) + delta;
+            sizesChanged = true;
+          }
+        }
+      }
+      if (nextVariants) {
+        nextVariants.forEach((v, idx) => {
+          if (idx === skipVariantIndex) return;
+          v.extra = Math.max(0, Number(v.extra) || 0) + delta;
+          variantsChanged = true;
+        });
+      }
+    };
+
+    if (typeId && nextVariants) {
+      const vIdx = nextVariants.findIndex((v) => v.type_id === typeId);
+      if (vIdx === -1) continue;
+      const targetVariant = nextVariants[vIdx];
+      const vHasOwnSizes =
+        Array.isArray(targetVariant.sizes) && targetVariant.sizes.length > 0;
+
+      if (vHasOwnSizes) {
+        const sIdx = targetVariant.sizes!.findIndex(
+          (s) => normalizeSizeKey(s.name) === targetKey
+        );
+        if (sIdx === -1) continue;
+        const baseWithVariant = nextPrice + Math.max(0, Number(targetVariant.extra) || 0);
+        if (cleanPrice >= baseWithVariant) {
+          targetVariant.sizes![sIdx].extra = cleanPrice - baseWithVariant;
+        } else {
+          const deficit = baseWithVariant - cleanPrice;
+          const vExtra = Math.max(0, Number(targetVariant.extra) || 0);
+          if (vExtra >= deficit) {
+            targetVariant.extra = vExtra - deficit;
+            targetVariant.sizes!.forEach((s, i) => {
+              if (i !== sIdx) s.extra = Math.max(0, Number(s.extra) || 0) + deficit;
+            });
+          } else {
+            const rem = deficit - vExtra;
+            targetVariant.extra = 0;
+            nextPrice = Math.max(0, nextPrice - rem);
+            priceChanged = true;
+            raiseOtherPricesBy(rem, vIdx);
+            targetVariant.sizes!.forEach((s, i) => {
+              if (i !== sIdx) s.extra = Math.max(0, Number(s.extra) || 0) + deficit;
+            });
+          }
+          targetVariant.sizes![sIdx].extra = 0;
+        }
+        variantsChanged = true;
+      } else if (nextSizes) {
+        const sIdx = nextSizes.findIndex((s) => normalizeSizeKey(s.name) === targetKey);
+        if (sIdx === -1) continue;
+        // Clone product sizes onto this variant so other variants are not affected
+        const cloned = nextSizes.map((s) => ({ ...s }));
+        const baseWithVariant = nextPrice + Math.max(0, Number(targetVariant.extra) || 0);
+        if (cleanPrice >= baseWithVariant) {
+          cloned[sIdx].extra = cleanPrice - baseWithVariant;
+        } else {
+          const deficit = baseWithVariant - cleanPrice;
+          const vExtra = Math.max(0, Number(targetVariant.extra) || 0);
+          if (vExtra >= deficit) {
+            targetVariant.extra = vExtra - deficit;
+            cloned.forEach((s, i) => {
+              if (i !== sIdx) s.extra = Math.max(0, Number(s.extra) || 0) + deficit;
+            });
+          } else {
+            const rem = deficit - vExtra;
+            targetVariant.extra = 0;
+            nextPrice = Math.max(0, nextPrice - rem);
+            priceChanged = true;
+            raiseOtherPricesBy(rem, vIdx);
+            cloned.forEach((s, i) => {
+              if (i !== sIdx) s.extra = Math.max(0, Number(s.extra) || 0) + deficit;
+            });
+          }
+          cloned[sIdx].extra = 0;
+        }
+        targetVariant.sizes = cloned;
+        variantsChanged = true;
+      } else {
+        continue;
+      }
+    } else {
+      // Update matching size across top-level sizes and/or all variant sizes
+      let matched = false;
+      const topMatchIdx = nextSizes
+        ? nextSizes.findIndex((s) => normalizeSizeKey(s.name) === targetKey)
+        : -1;
+      const matchingVariantIndices: number[] = [];
+      if (nextVariants) {
+        nextVariants.forEach((v, idx) => {
+          if (
+            Array.isArray(v.sizes) &&
+            v.sizes.some((s) => normalizeSizeKey(s.name) === targetKey)
+          ) {
+            matchingVariantIndices.push(idx);
+          }
+        });
+      }
+
+      if (topMatchIdx === -1 && matchingVariantIndices.length === 0) continue;
+
+      // Ensure base price is low enough for all matched entries without negative extras
+      let minDeficit = 0;
+      if (topMatchIdx !== -1 && cleanPrice < nextPrice) {
+        minDeficit = Math.max(minDeficit, nextPrice - cleanPrice);
+      }
+      for (const vIdx of matchingVariantIndices) {
+        const v = nextVariants![vIdx];
+        const baseWithVariant = nextPrice + Math.max(0, Number(v.extra) || 0);
+        if (cleanPrice < baseWithVariant) {
+          minDeficit = Math.max(minDeficit, nextPrice - cleanPrice);
+        }
+      }
+
+      if (minDeficit > 0) {
+        const appliedDrop = Math.min(nextPrice, minDeficit);
+        nextPrice -= appliedDrop;
+        priceChanged = true;
+        if (nextSizes) {
+          for (const s of nextSizes) {
+            if (normalizeSizeKey(s.name) !== targetKey) {
+              s.extra = Math.max(0, Number(s.extra) || 0) + appliedDrop;
+              sizesChanged = true;
+            }
+          }
+        }
+        if (nextVariants) {
+          for (const v of nextVariants) {
+            const vHasMatch =
+              Array.isArray(v.sizes) &&
+              v.sizes.some((s) => normalizeSizeKey(s.name) === targetKey);
+            if (!vHasMatch) {
+              v.extra = Math.max(0, Number(v.extra) || 0) + appliedDrop;
+              variantsChanged = true;
+            } else {
+              for (const s of v.sizes!) {
+                if (normalizeSizeKey(s.name) !== targetKey) {
+                  s.extra = Math.max(0, Number(s.extra) || 0) + appliedDrop;
+                }
+              }
+              variantsChanged = true;
+            }
+          }
+        }
+      }
+
+      if (topMatchIdx !== -1 && nextSizes) {
+        nextSizes[topMatchIdx].extra = Math.max(0, cleanPrice - nextPrice);
+        sizesChanged = true;
+        matched = true;
+      }
+
+      for (const vIdx of matchingVariantIndices) {
+        const v = nextVariants![vIdx];
+        const sIdx = v.sizes!.findIndex((s) => normalizeSizeKey(s.name) === targetKey);
+        if (sIdx === -1) continue;
+        const baseWithVariant = nextPrice + Math.max(0, Number(v.extra) || 0);
+        if (cleanPrice >= baseWithVariant) {
+          v.sizes![sIdx].extra = cleanPrice - baseWithVariant;
+        } else {
+          const vDeficit = baseWithVariant - cleanPrice;
+          v.extra = Math.max(0, (Number(v.extra) || 0) - vDeficit);
+          v.sizes!.forEach((s, i) => {
+            if (i !== sIdx) s.extra = Math.max(0, Number(s.extra) || 0) + vDeficit;
+          });
+          v.sizes![sIdx].extra = 0;
+        }
+        variantsChanged = true;
+        matched = true;
+      }
+
+      if (!matched) continue;
+    }
+
+    const patch: {
+      price?: number;
+      sizes?: ProductSizeOption[];
+      variants?: ProductVariant[];
+    } = {};
+    if (priceChanged) patch.price = Math.round(nextPrice);
+    if (sizesChanged && nextSizes) patch.sizes = nextSizes;
+    if (variantsChanged && nextVariants) patch.variants = nextVariants;
+
+    if (Object.keys(patch).length > 0) {
+      updates.push({ id: product.id, patch });
+    }
+  }
+
+  const chunkSize = 10;
+  for (let i = 0; i < updates.length; i += chunkSize) {
+    const chunk = updates.slice(i, i + chunkSize);
+    const results = await Promise.all(
+      chunk.map((item) =>
+        supabase!
+          .from('products')
+          .update(item.patch)
+          .eq('id', item.id)
+          .select('id')
+      )
+    );
+    for (const res of results) {
+      if (res.error) throw new Error(mapAdminDbError(res.error.message));
+      if (res.data && res.data.length > 0) updatedCount += 1;
+    }
+  }
+
+  return updatedCount;
+}
+
 export async function applyColorsToProducts(ids: string[], colors: ProductColor[]) {
   if (!supabase) throw new Error('Supabase غير متصل');
   const { error } = await supabase.from('products').update({ colors }).in('id', ids);

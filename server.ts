@@ -165,12 +165,23 @@ async function startServer() {
     res.json({ ok: true });
   });
 
-  // Dynamic Sitemap Endpoint
+  // Dynamic Sitemap Endpoint (cached in memory per origin for 5 minutes)
+  const sitemapCache = new Map<string, { xml: string; expiresAt: number }>();
+  const SITEMAP_TTL_MS = 5 * 60 * 1000;
+
   app.get('/sitemap.xml', async (req, res) => {
     try {
       const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
       const host = req.headers['x-forwarded-host'] || req.get('host') || 'mugiwarastore.dz';
       const baseUrl = `${protocol}://${host}`;
+
+      const cached = sitemapCache.get(baseUrl);
+      if (cached && cached.expiresAt > Date.now()) {
+        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.send(cached.xml);
+        return;
+      }
 
       let products: { id: string; updated_at?: string }[] = [];
       let categories: { slug: string; updated_at?: string }[] = [];
@@ -189,7 +200,7 @@ async function startServer() {
       const staticPages = [
         { url: '/', changefreq: 'daily', priority: '1.0' },
         { url: '/mugs', changefreq: 'daily', priority: '0.9' },
-        { url: '/section/poster', changefreq: 'weekly', priority: '0.8' },
+        { url: '/section/frame', changefreq: 'weekly', priority: '0.8' },
         { url: '/puzzle', changefreq: 'weekly', priority: '0.8' },
         { url: '/custom-order', changefreq: 'monthly', priority: '0.7' },
         { url: '/about', changefreq: 'monthly', priority: '0.5' },
@@ -232,7 +243,13 @@ async function startServer() {
 
       xml += `</urlset>`;
 
+      if (sitemapCache.size >= 8) {
+        sitemapCache.clear();
+      }
+      sitemapCache.set(baseUrl, { xml, expiresAt: Date.now() + SITEMAP_TTL_MS });
+
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+      res.setHeader('Cache-Control', 'public, max-age=300');
       res.send(xml);
     } catch (err) {
       console.error('Error generating sitemap:', err);
@@ -482,7 +499,8 @@ if (typeof customElements !== 'undefined' && !customElements.get('vite-error-ove
         },
       })
     );
-    app.get('*', (req, res) => {
+    app.get('*', (_req, res) => {
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
     });
   }
