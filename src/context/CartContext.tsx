@@ -44,8 +44,7 @@ interface CartContextValue {
     selectedColor?: ProductColor,
     selectedType?: SelectedCartType,
     selectedSize?: SelectedCartSize,
-    displayImage?: string,
-    customDesignPaths?: string[]
+    displayImage?: string
   ) => void;
   addPuzzleToCart: (input: PuzzleCartInput) => string;
   updatePuzzleCartItem: (puzzleId: string, input: PuzzleCartInput) => void;
@@ -55,15 +54,13 @@ interface CartContextValue {
     qty: number,
     color?: string,
     typeId?: string,
-    size?: string,
-    customDesignPaths?: string[]
+    size?: string
   ) => void;
   removeItem: (
     productId: string,
     color?: string,
     typeId?: string,
-    size?: string,
-    customDesignPaths?: string[]
+    size?: string
   ) => void;
   clearCart: () => void;
   badgeBounceKey: number;
@@ -73,26 +70,19 @@ interface CartContextValue {
 const CART_STORAGE_KEY = 'mugiwara_store_cart_v1';
 const CartContext = createContext<CartContextValue | null>(null);
 
-function designPathsKey(paths?: string[]): string {
-  if (!Array.isArray(paths) || paths.length === 0) return '';
-  return paths.filter(Boolean).join('|');
-}
-
 function isSameLine(
   item: CartItem,
   productId: string,
   color?: string,
   typeId?: string,
-  size?: string,
-  customDesignPaths?: string[]
+  size?: string
 ): boolean {
   if (item.kind === 'puzzle') return false;
   return (
     item.product.id === productId &&
     (item.color || '') === (color || '') &&
     (item.type_id || '') === (typeId || '') &&
-    (item.size || '') === (size || '') &&
-    designPathsKey(item.custom_design_paths) === designPathsKey(customDesignPaths)
+    (item.size || '') === (size || '')
   );
 }
 
@@ -230,13 +220,9 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       selectedColor?: ProductColor,
       selectedType?: SelectedCartType,
       selectedSize?: SelectedCartSize,
-      displayImage?: string,
-      customDesignPaths?: string[]
+      displayImage?: string
     ) => {
       const safeQty = clampLineQty(qty);
-      const cleanDesignPaths = Array.isArray(customDesignPaths)
-        ? customDesignPaths.map((p) => (typeof p === 'string' ? p.trim() : '')).filter(Boolean)
-        : [];
       const colorName = selectedColor?.name;
       const typeId = selectedType?.type_id;
       const typeName = selectedType?.name;
@@ -248,11 +234,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
 
       setItems((prev) => {
         const existing = prev.find((i) =>
-          isSameLine(i, product.id, colorName, typeId, sizeName, cleanDesignPaths)
+          isSameLine(i, product.id, colorName, typeId, sizeName)
         );
         if (existing) {
           return prev.map((i) =>
-            isSameLine(i, product.id, colorName, typeId, sizeName, cleanDesignPaths)
+            isSameLine(i, product.id, colorName, typeId, sizeName)
               ? {
                   ...i,
                   qty: Math.min(MAX_LINE_QTY, i.qty + safeQty),
@@ -279,7 +265,6 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
             size: sizeName,
             size_extra: sizeExtra,
             size_image: sizeImage,
-            ...(cleanDesignPaths.length > 0 ? { custom_design_paths: cleanDesignPaths } : {}),
           },
         ];
       });
@@ -360,19 +345,18 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       qty: number,
       color?: string,
       typeId?: string,
-      size?: string,
-      customDesignPaths?: string[]
+      size?: string
     ) => {
       if (!Number.isFinite(qty) || qty <= 0) {
         setItems((prev) =>
-          prev.filter((i) => !isSameLine(i, productId, color, typeId, size, customDesignPaths))
+          prev.filter((i) => !isSameLine(i, productId, color, typeId, size))
         );
         return;
       }
       const nextQty = Math.min(MAX_LINE_QTY, Math.max(1, Math.floor(qty)));
       setItems((prev) =>
         prev.map((i) =>
-          isSameLine(i, productId, color, typeId, size, customDesignPaths) ? { ...i, qty: nextQty } : i
+          isSameLine(i, productId, color, typeId, size) ? { ...i, qty: nextQty } : i
         )
       );
     },
@@ -384,11 +368,10 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       productId: string,
       color?: string,
       typeId?: string,
-      size?: string,
-      customDesignPaths?: string[]
+      size?: string
     ) => {
       setItems((prev) =>
-        prev.filter((i) => !isSameLine(i, productId, color, typeId, size, customDesignPaths))
+        prev.filter((i) => !isSameLine(i, productId, color, typeId, size))
       );
     },
     []

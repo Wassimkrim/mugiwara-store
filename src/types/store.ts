@@ -415,5 +415,4 @@ export interface CartItem {
   puzzle_cells?: PuzzleCell[];
   puzzle_price?: number;
   puzzle_summary?: PuzzleSummary;
-  custom_design_paths?: string[];
 }

@@ -25,7 +25,6 @@ interface OrderModalState {
   singleProduct?: Product;
   isDirectOrder?: boolean;
   initialQty?: number;
-  customDesignUrls?: string[];
 }
 
 interface StoreContextValue extends StorefrontSnapshot {
@@ -39,15 +38,14 @@ interface StoreContextValue extends StorefrontSnapshot {
     selectedColor?: ProductColor,
     selectedType?: { type_id: string; name: string; extra: number; image?: string },
     selectedSize?: { name: string; extra: number; image?: string },
-    displayImage?: string,
-    customDesignUrls?: string[]
+    displayImage?: string
   ) => void;
   openPuzzleOrder: (params: {
     cells: PuzzleCell[];
     price: number;
     summary: PuzzleSummary;
   }) => void;
-  openCartOrder: (items: OrderItemPayload[], customDesignUrls?: string[]) => void;
+  openCartOrder: (items: OrderItemPayload[]) => void;
   closeOrderModal: () => void;
   cartIconRef: React.RefObject<HTMLButtonElement | null>;
 }
@@ -323,8 +321,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       selectedColor?: ProductColor,
       selectedType?: { type_id: string; name: string; extra: number; image?: string },
       selectedSize?: { name: string; extra: number; image?: string },
-      displayImage?: string,
-      customDesignUrls?: string[]
+      displayImage?: string
     ) => {
       const typeExtra = selectedType ? Math.max(0, Number(selectedType.extra) || 0) : 0;
       const sizeExtra = selectedSize ? Math.max(0, Number(selectedSize.extra) || 0) : 0;
@@ -355,7 +352,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         singleProduct: product,
         isDirectOrder: true,
         initialQty: qty,
-        customDesignUrls: customDesignUrls?.filter(Boolean),
       });
     },
     []
@@ -381,19 +377,17 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ],
         singleProduct: undefined,
         isDirectOrder: true,
-        customDesignUrls: undefined,
       });
     },
     []
   );
 
-  const openCartOrder = useCallback((items: OrderItemPayload[], customDesignUrls?: string[]) => {
+  const openCartOrder = useCallback((items: OrderItemPayload[]) => {
     setOrderModal({
       open: true,
       items,
       singleProduct: undefined,
       isDirectOrder: false,
-      customDesignUrls: customDesignUrls?.filter(Boolean),
     });
   }, []);
 

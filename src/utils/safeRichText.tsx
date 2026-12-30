@@ -1,7 +1,16 @@
 import React from 'react';
+import { optimizeStorageUrl } from '../lib/media';
+
+function isSafeImageSrc(raw: string): boolean {
+  const s = raw.trim();
+  if (!s) return false;
+  if (s.startsWith('https://') || s.startsWith('http://')) return true;
+  if (s.startsWith('/') && !s.startsWith('//')) return true;
+  return false;
+}
 
 /**
- * Safely converts simple rich-text HTML (<b>, <strong>, <i>, <em>, <ul>, <ol>, <li>, <p>, <br>, <div dir="ltr|rtl">)
+ * Safely converts simple rich-text HTML (<b>, <strong>, <i>, <em>, <ul>, <ol>, <li>, <p>, <br>, <div dir="ltr|rtl">, <img>)
  * into React nodes without dangerouslySetInnerHTML or script injection risk.
  */
 export function SafeRichText({ html, className = '' }: { html: string; className?: string }) {
@@ -42,6 +51,23 @@ export function SafeRichText({ html, className = '' }: { html: string; className
         return <ol key={key} className="list-decimal pr-5 pl-5 my-1 space-y-0.5">{children}</ol>;
       case 'li':
         return <li key={key}>{children}</li>;
+      case 'img': {
+        const rawSrc = (el.getAttribute('src') || '').trim();
+        if (!isSafeImageSrc(rawSrc)) return null;
+        const alt = (el.getAttribute('alt') || 'صورة الوصف').slice(0, 120);
+        const src = optimizeStorageUrl(rawSrc, { width: 480, quality: 78 });
+        return (
+          <img
+            key={key}
+            src={src}
+            alt={alt}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            className="block max-w-[200px] sm:max-w-[240px] max-h-[180px] w-auto h-auto rounded-xl object-contain my-2 border border-slate-100 shadow-xs"
+          />
+        );
+      }
       case 'p':
       case 'div': {
         const rawDir = el.getAttribute('dir');

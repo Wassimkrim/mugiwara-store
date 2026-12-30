@@ -64,7 +64,6 @@ export default function OrderModal() {
                 <OrderFormSection
                   items={orderModal.items}
                   allowQtyEdit={Boolean(orderModal.singleProduct)}
-                  customDesignUrls={orderModal.customDesignUrls}
                   onSuccessClearCart={!orderModal.isDirectOrder ? clearCart : undefined}
                   onClose={closeOrderModal}
                 />
