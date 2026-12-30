@@ -119,7 +119,11 @@ export async function uploadSiteImage(file: File, folder = 'general'): Promise<s
   const path = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.webp`;
   const { error } = await supabase.storage
     .from('site-images')
-    .upload(path, webp, { contentType: 'image/webp', upsert: true });
+    .upload(path, webp, {
+      contentType: 'image/webp',
+      cacheControl: '31536000',
+      upsert: true,
+    });
   if (error) throw new Error(error.message);
   const { data } = supabase.storage.from('site-images').getPublicUrl(path);
   return data.publicUrl;
@@ -132,6 +136,7 @@ export async function uploadFontAsset(file: File, folder = 'fonts'): Promise<str
     .from('site-images')
     .upload(path, file, {
       contentType: ext === 'woff2' ? 'font/woff2' : 'font/ttf',
+      cacheControl: '31536000',
       upsert: true,
     });
   if (error) throw new Error(error.message);

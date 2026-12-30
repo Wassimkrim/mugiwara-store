@@ -279,11 +279,10 @@ export function startAppBoot(pathname = initialPath): void {
     fetchStorefrontSnapshot()
       .then((snap) => {
         if (snap?.sections && (pathname === '/' || pathname === '/sections')) {
-          snap.sections.slice(0, 4).forEach((sec) => {
-            if (sec.image_url) {
-              prefetchImageUrl(optimizeStorageUrl(sec.image_url, { width: 800, quality: 78 }));
-            }
-          });
+          const firstSec = snap.sections[0];
+          if (firstSec?.image_url) {
+            prefetchImageUrl(optimizeStorageUrl(firstSec.image_url, { width: 800, quality: 78 }));
+          }
         }
         return snap;
       })

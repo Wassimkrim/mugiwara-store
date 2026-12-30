@@ -19,14 +19,73 @@ export default function SectionsPage() {
     siteName: storeName,
     structuredData: {
       '@context': 'https://schema.org',
-      '@type': 'Store',
-      name: storeName,
-      description,
-      url: getCanonicalUrl(),
-      image: resolveAbsoluteUrl(settings.logo_url),
-      sameAs: [settings.instagram || 'https://www.instagram.com/mug.iwara_store/'],
-      currenciesAccepted: 'DZD',
-      areaServed: 'DZ',
+      '@graph': [
+        {
+          '@type': 'OnlineStore',
+          '@id': 'https://www.mugiwarastore.online/#store',
+          name: storeName,
+          alternateName: 'متجر موغيوارا',
+          url: getCanonicalUrl(),
+          logo: resolveAbsoluteUrl(settings.logo_url),
+          image: resolveAbsoluteUrl(settings.logo_url),
+          description,
+          sameAs: [settings.instagram || 'https://www.instagram.com/mug.iwara_store/'],
+          currenciesAccepted: 'DZD',
+          paymentAccepted: 'Cash on Delivery',
+          areaServed: {
+            '@type': 'Country',
+            name: 'Algeria',
+          },
+          availableLanguage: ['Arabic', 'English', 'French'],
+          hasOfferCatalog: {
+            '@type': 'OfferCatalog',
+            name: `${storeName} Catalog`,
+            itemListElement: [
+              { '@type': 'OfferCatalog', name: 'Printed & Magic Mugs (أكواب مطبوعة وسحرية)' },
+              { '@type': 'OfferCatalog', name: 'Anime Frames & Wall Posters (إطارات ولوحات أنمي)' },
+              { '@type': 'OfferCatalog', name: 'Infinite Puzzle Hexagonal Wall Frames (بازل سداسي مخصص)' },
+              { '@type': 'OfferCatalog', name: 'Custom Photo Gifts (طباعة مخصصة حسب الطلب)' },
+            ],
+          },
+        },
+        {
+          '@type': 'WebSite',
+          '@id': 'https://www.mugiwarastore.online/#website',
+          url: getCanonicalUrl(),
+          name: storeName,
+          inLanguage: ['ar-DZ', 'en', 'fr'],
+          publisher: { '@id': 'https://www.mugiwarastore.online/#store' },
+        },
+        {
+          '@type': 'FAQPage',
+          mainEntity: [
+            {
+              '@type': 'Question',
+              name: 'Does MUGIWARA STORE deliver to all wilayas in Algeria?',
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: 'Yes, we deliver to all 58 Algerian wilayas via ZR EXPRESS (home delivery or stop-desk pickup) within 24 to 72 hours.',
+              },
+            },
+            {
+              '@type': 'Question',
+              name: 'How can I pay for my order?',
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: 'Payment is Cash on Delivery (الدفع عند الاستلام) in Algerian Dinar (DZD) after receiving your order.',
+              },
+            },
+            {
+              '@type': 'Question',
+              name: 'Can I order a mug or frame with my own custom photo or design?',
+              acceptedAnswer: {
+                '@type': 'Answer',
+                text: 'Yes, through the Custom Order page or the Infinite Puzzle builder, you can upload your own images and customize your mug or hexagonal wall frame set.',
+              },
+            },
+          ],
+        },
+      ],
     },
   });
 

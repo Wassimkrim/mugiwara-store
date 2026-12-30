@@ -5,6 +5,7 @@ import { m, AnimatePresence } from 'motion/react';
 import { useStore } from '../context/StoreContext';
 import { useCart } from '../context/CartContext';
 import { prefetchRoute } from '../lib/prefetch';
+import { optimizeStorageUrl } from '../lib/media';
 import {
   MOTION_DURATIONS,
   MOTION_SPRINGS,
@@ -81,8 +82,10 @@ function PageShellFrame({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  const bg1 = settings.bg1_url || '/assets/aistudio/BACKGROUND_9x16_part_1_93d9a2b9.jpg';
-  const bg2 = settings.bg2_url || bg1;
+  const bg1 =
+    optimizeStorageUrl(settings.bg1_url) ||
+    '/assets/aistudio/BACKGROUND_9x16_part_1_93d9a2b9.jpg';
+  const bg2 = optimizeStorageUrl(settings.bg2_url) || bg1;
   const logoUrl = settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp';
   const storeName = settings.store_name || 'MUGIWARA STORE';
 

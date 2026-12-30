@@ -70,7 +70,35 @@ function hexToRgba(hex: string, alpha: number): string {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
-export function applyDynamicTheme(settings: StoreSettings) {
+let cancelDeferredFontInject: (() => void) | null = null;
+
+const ARABIC_UNICODE_RANGE =
+  'U+0600-06FF, U+0750-077F, U+0870-0891, U+0897-08E1, U+08E3-08FF, U+200C-200E, U+2010-2011, U+204F, U+2E41, U+FB50-FDFF, U+FE70-FE74, U+FE76-FEFC, U+102E0-102FB';
+
+function isHeavyUncompressedFont(url: string): boolean {
+  return /\.(ttf|otf)(\?|#|$)/i.test(url.trim());
+}
+
+function upsertDynamicFontStyle(styleId: string, cssText: string) {
+  let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
+  if (cssText.trim()) {
+    if (!styleEl) {
+      styleEl = document.createElement('style');
+      styleEl.id = styleId;
+      document.head.appendChild(styleEl);
+    }
+    if (styleEl.textContent !== cssText) {
+      styleEl.textContent = cssText;
+    }
+  } else if (styleEl) {
+    styleEl.remove();
+  }
+}
+
+export function applyDynamicTheme(
+  settings: StoreSettings,
+  options?: { immediateFonts?: boolean }
+) {
   const root = document.documentElement;
   if (settings.colors) {
     root.style.setProperty('--color-blue-primary', settings.colors.blue_primary || '#00AEEF');
@@ -167,6 +195,10 @@ export function applyDynamicTheme(settings: StoreSettings) {
       linkEl = document.createElement('link');
       linkEl.id = googleLinkId;
       linkEl.rel = 'stylesheet';
+      linkEl.media = 'print';
+      linkEl.onload = function () {
+        if (linkEl) linkEl.media = 'all';
+      };
       linkEl.href = nextHref;
       document.head.appendChild(linkEl);
     } else if (linkEl.href !== nextHref) {
@@ -177,7 +209,10 @@ export function applyDynamicTheme(settings: StoreSettings) {
   }
 
   // Uploaded font @font-face loader
-  const rules: string[] = [];
+  const immediateRules: string[] = [];
+  const deferredRules: string[] = [];
+  const allowDefer = !options?.immediateFonts;
+
   if (latinCfg.source === 'file' && latinCfg.url) {
     const isLocalBarlowWoff2 =
       latinCfg.url.toLowerCase().includes('barlow-extrabold') ||
@@ -185,14 +220,19 @@ export function applyDynamicTheme(settings: StoreSettings) {
     const resolvedLatinUrl = isLocalBarlowWoff2
       ? '/fonts/Barlow-ExtraBold.woff2'
       : optimizeStorageUrl(latinCfg.url);
-    rules.push(`
+    const rule = `
       @font-face {
         font-family: "${latinCfg.family || 'CustomLatin'}";
         src: url("${resolvedLatinUrl}")${isLocalBarlowWoff2 ? ' format("woff2")' : ''};
         font-weight: ${latinCfg.weight || 800};
         font-display: swap;
       }
-    `);
+    `;
+    if (allowDefer && !isLocalBarlowWoff2 && isHeavyUncompressedFont(resolvedLatinUrl)) {
+      deferredRules.push(rule);
+    } else {
+      immediateRules.push(rule);
+    }
   }
   if (
     arabicCfg.source === 'file' &&
@@ -200,29 +240,55 @@ export function applyDynamicTheme(settings: StoreSettings) {
     arabicCfg.url !== '/fonts/AbdoLogo-Regular.ttf'
   ) {
     const resolvedArabicUrl = optimizeStorageUrl(arabicCfg.url);
-    rules.push(`
+    const isWoff2 = /\.woff2(\?|#|$)/i.test(resolvedArabicUrl);
+    const rule = `
       @font-face {
         font-family: "${arabicCfg.family || 'CustomArabic'}";
-        src: url("${resolvedArabicUrl}");
+        src: url("${resolvedArabicUrl}")${isWoff2 ? ' format("woff2")' : ''};
         font-weight: ${arabicCfg.weight || 400};
         font-display: swap;
+        unicode-range: ${ARABIC_UNICODE_RANGE};
       }
-    `);
+    `;
+    // Keep heavy uncompressed .ttf/.otf fonts off the critical request chain;
+    // the preloaded 31KB Cairo-Arabic.woff2 renders immediately until idle swap.
+    if (allowDefer && isHeavyUncompressedFont(resolvedArabicUrl)) {
+      deferredRules.push(rule);
+    } else {
+      immediateRules.push(rule);
+    }
   }
+
   const styleId = 'mugiwara-dynamic-fonts';
-  const nextStyleText = rules.join('\n');
-  let styleEl = document.getElementById(styleId) as HTMLStyleElement | null;
-  if (nextStyleText.trim()) {
-    if (!styleEl) {
-      styleEl = document.createElement('style');
-      styleEl.id = styleId;
-      document.head.appendChild(styleEl);
+  const deferredStyleId = 'mugiwara-dynamic-fonts-deferred';
+  upsertDynamicFontStyle(styleId, immediateRules.join('\n'));
+
+  if (cancelDeferredFontInject) {
+    cancelDeferredFontInject();
+    cancelDeferredFontInject = null;
+  }
+
+  const nextDeferredText = deferredRules.join('\n');
+  if (!nextDeferredText.trim()) {
+    upsertDynamicFontStyle(deferredStyleId, '');
+  } else if (typeof window !== 'undefined') {
+    const injectDeferred = () => {
+      cancelDeferredFontInject = null;
+      upsertDynamicFontStyle(deferredStyleId, nextDeferredText);
+    };
+    if (document.readyState === 'complete') {
+      cancelDeferredFontInject = scheduleIdleTask(injectDeferred, 1200);
+    } else {
+      let cancelIdle: (() => void) | null = null;
+      const onLoad = () => {
+        cancelIdle = scheduleIdleTask(injectDeferred, 1200);
+      };
+      window.addEventListener('load', onLoad, { once: true });
+      cancelDeferredFontInject = () => {
+        window.removeEventListener('load', onLoad);
+        if (cancelIdle) cancelIdle();
+      };
     }
-    if (styleEl.textContent !== nextStyleText) {
-      styleEl.textContent = nextStyleText;
-    }
-  } else if (styleEl) {
-    styleEl.remove();
   }
 
   const fav = document.querySelector('link[rel="icon"]') as HTMLLinkElement | null;

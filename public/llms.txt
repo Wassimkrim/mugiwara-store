@@ -5,7 +5,7 @@
 ## Main Pages
 - [Home & Sections](https://www.mugiwarastore.online/): Explore all store collections including printed mugs, frames, and Infinite Puzzle wall art.
 - [Printed & Magic Mugs](https://www.mugiwarastore.online/mugs): Ceramic 325ml mugs and heat-reveal magic mugs featuring anime, gaming, minimal, and custom prints.
-- [Frames & Posters](https://www.mugiwarastore.online/section/frame): Framed wall art and anime posters available in multiple sizes and frame styles.
+- [Frames & Posters](https://www.mugiwarastore.online/section/poster): Framed wall art and anime posters available in multiple sizes and frame styles.
 - [Infinite Puzzle](https://www.mugiwarastore.online/puzzle): Interactive builder to create custom hexagonal wall frame collages with instant live preview and pricing.
 - [Custom Orders](https://www.mugiwarastore.online/custom-order): Order a personalized mug or frame printed with your own photo, quote, or design.
 

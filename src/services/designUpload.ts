@@ -288,6 +288,7 @@ export async function uploadCustomDesign({
       .from('custom-designs')
       .upload(path, blob, {
         contentType: 'image/webp',
+        cacheControl: '31536000',
         upsert: false,
       });
 

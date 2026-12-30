@@ -205,98 +205,182 @@ async function startServer() {
   app.get('/.well-known/ard.json', serveDiscoveryFile('.well-known/ard.json', 'application/json; charset=utf-8'));
   app.get('/robots.txt', serveDiscoveryFile('robots.txt', 'text/plain; charset=utf-8'));
 
-  app.get('/sitemap.xml', async (req, res) => {
+  app.get('/sitemap.xml', async (_req, res) => {
     try {
-      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
-        .split(',')[0]
-        .trim()
-        .toLowerCase();
-      const protocol = rawProto === 'http' ? 'http' : 'https';
-      const rawHost = String(req.headers['x-forwarded-host'] || req.get('host') || 'www.mugiwarastore.online')
-        .split(',')[0]
-        .trim();
-      const host = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : 'www.mugiwarastore.online';
-      const baseUrl = `${protocol}://${host}`;
-
-      const cached = sitemapCache.get(baseUrl);
+      const canonicalOrigin = 'https://www.mugiwarastore.online';
+      const cached = sitemapCache.get(canonicalOrigin);
       if (cached && cached.expiresAt > Date.now()) {
         res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.setHeader('Cache-Control', 'public, max-age=3600');
         res.send(cached.xml);
         return;
       }
 
-      let products: { id: string; updated_at?: string }[] = [];
-      let categories: { slug: string; updated_at?: string }[] = [];
+      const fetchTable = async <T,>(table: string, select: string): Promise<T[]> => {
+        const all: T[] = [];
+        const pageSize = 1000;
+        for (let offset = 0; ; offset += pageSize) {
+          const { data, error } = await supabase
+            .from(table)
+            .select(select)
+            .range(offset, offset + pageSize - 1);
+          if (error) throw new Error(`${table}: ${error.message}`);
+          const batch = (data || []) as T[];
+          all.push(...batch);
+          if (batch.length < pageSize) break;
+        }
+        return all;
+      };
 
+      let xml = '';
       try {
-        const [prodRes, catRes] = await Promise.all([
-          supabase.from('products').select('id, updated_at').eq('active', true),
-          supabase.from('categories').select('slug, updated_at').eq('active', true),
+        const [products, categories, sections, settings] = await Promise.all([
+          fetchTable<{
+            id: string;
+            category_id?: string | null;
+            section?: string | null;
+            active?: boolean | null;
+            images?: string[] | null;
+            created_at?: string | null;
+          }>('products', 'id,category_id,section,active,images,created_at'),
+          fetchTable<{
+            id: string;
+            slug: string;
+            section?: string | null;
+            active?: boolean | null;
+          }>('categories', 'id,slug,section,active'),
+          fetchTable<{ link?: string | null; active?: boolean | null }>('sections', 'link,active'),
+          fetchTable<{ key: string; value: unknown }>('settings', 'key,value'),
         ]);
-        if (prodRes.data) products = prodRes.data;
-        if (catRes.data) categories = catRes.data;
-      } catch (e) {
-        console.error('Sitemap DB fetch error:', e);
+
+        const hideSetting = settings.find((s) => s.key === 'hide_products_without_image');
+        const hideWithoutImage = hideSetting?.value !== false;
+
+        const seen = new Set<string>();
+        const excludedPrefixes = ['/admin', '/cart', '/checkout', '/login'];
+        const isExcluded = (p: string) =>
+          excludedPrefixes.some((pref) => p === pref || p.startsWith(`${pref}/`));
+        const toDate = (raw?: string | null) => {
+          if (!raw) return null;
+          const ts = Date.parse(raw);
+          return Number.isNaN(ts) ? null : new Date(ts).toISOString().split('T')[0];
+        };
+
+        const entries: Array<{
+          loc: string;
+          lastmod: string | null;
+          changefreq: string;
+          priority: string;
+        }> = [];
+
+        const pushEntry = (
+          pathname: string,
+          changefreq: string,
+          priority: string,
+          lastmod: string | null = null
+        ) => {
+          if (!pathname.startsWith('/') || pathname.startsWith('//') || isExcluded(pathname)) return;
+          if (pathname.includes('?') || pathname.includes('#')) return;
+          const loc = `${canonicalOrigin}${pathname}`;
+          if (seen.has(loc)) return;
+          seen.add(loc);
+          entries.push({ loc, lastmod, changefreq, priority });
+        };
+
+        pushEntry('/', 'daily', '1.0');
+        pushEntry('/mugs', 'daily', '0.9');
+        pushEntry('/section/poster', 'daily', '0.9');
+        pushEntry('/puzzle', 'weekly', '0.9');
+        pushEntry('/custom-order', 'monthly', '0.8');
+        pushEntry('/about', 'monthly', '0.5');
+        pushEntry('/contact', 'monthly', '0.5');
+
+        for (const sec of sections) {
+          if (sec.active !== false && typeof sec.link === 'string' && sec.link.trim()) {
+            pushEntry(sec.link.trim(), 'daily', '0.9');
+          }
+        }
+
+        const visibleProducts = products
+          .filter((p) => p && typeof p.id === 'string' && p.id.trim() && p.active !== false)
+          .filter((p) =>
+            !hideWithoutImage
+              ? true
+              : Array.isArray(p.images) &&
+                p.images.some((u) => typeof u === 'string' && u.trim().length > 0)
+          );
+
+        const countByCat = new Map<string, number>();
+        for (const p of visibleProducts) {
+          if (p.category_id) {
+            countByCat.set(p.category_id, (countByCat.get(p.category_id) || 0) + 1);
+          }
+        }
+
+        categories
+          .filter((c) => c && c.active !== false && typeof c.slug === 'string' && c.slug.trim())
+          .filter((c) => (countByCat.get(c.id) || 0) > 0)
+          .sort((a, b) => a.slug.localeCompare(b.slug))
+          .forEach((cat) => {
+            pushEntry(`/category/${encodeURIComponent(cat.slug.trim())}`, 'weekly', '0.8');
+          });
+
+        [...visibleProducts]
+          .sort((a, b) => {
+            const tA = Date.parse(a.created_at || '') || 0;
+            const tB = Date.parse(b.created_at || '') || 0;
+            if (tB !== tA) return tB - tA;
+            return a.id.localeCompare(b.id);
+          })
+          .forEach((prod) => {
+            pushEntry(
+              `/product/${encodeURIComponent(prod.id.trim())}`,
+              'weekly',
+              '0.8',
+              toDate(prod.created_at)
+            );
+          });
+
+        const lines = [
+          '<?xml version="1.0" encoding="UTF-8"?>',
+          '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        ];
+        for (const e of entries) {
+          lines.push('  <url>');
+          lines.push(`    <loc>${escapeXml(e.loc)}</loc>`);
+          if (e.lastmod) lines.push(`    <lastmod>${escapeXml(e.lastmod)}</lastmod>`);
+          lines.push(`    <changefreq>${e.changefreq}</changefreq>`);
+          lines.push(`    <priority>${e.priority}</priority>`);
+          lines.push('  </url>');
+        }
+        lines.push('</urlset>');
+        xml = `${lines.join('\n')}\n`;
+      } catch (dbErr) {
+        console.error('Sitemap DB fetch error, falling back to static file:', dbErr);
+        const fallbackPath = isProd
+          ? path.resolve(__dirname, 'dist', 'sitemap.xml')
+          : path.resolve(__dirname, 'public', 'sitemap.xml');
+        res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+        res.setHeader('Cache-Control', 'public, max-age=300');
+        res.sendFile(fallbackPath, (sendErr) => {
+          if (sendErr && !res.headersSent) {
+            res.status(500).type('text/plain').send('Error generating sitemap');
+          }
+        });
+        return;
       }
-
-      const staticPages = [
-        { url: '/', changefreq: 'daily', priority: '1.0' },
-        { url: '/mugs', changefreq: 'daily', priority: '0.9' },
-        { url: '/section/frame', changefreq: 'weekly', priority: '0.8' },
-        { url: '/puzzle', changefreq: 'weekly', priority: '0.8' },
-        { url: '/custom-order', changefreq: 'monthly', priority: '0.7' },
-        { url: '/about', changefreq: 'monthly', priority: '0.5' },
-        { url: '/contact', changefreq: 'monthly', priority: '0.5' },
-      ];
-
-      const nowIso = new Date().toISOString().split('T')[0];
-
-      let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`;
-      xml += `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n`;
-
-      for (const page of staticPages) {
-        xml += `  <url>\n`;
-        xml += `    <loc>${escapeXml(`${baseUrl}${page.url}`)}</loc>\n`;
-        xml += `    <lastmod>${nowIso}</lastmod>\n`;
-        xml += `    <changefreq>${page.changefreq}</changefreq>\n`;
-        xml += `    <priority>${page.priority}</priority>\n`;
-        xml += `  </url>\n`;
-      }
-
-      for (const cat of categories) {
-        if (!cat.slug) continue;
-        xml += `  <url>\n`;
-        xml += `    <loc>${escapeXml(`${baseUrl}/category/${encodeURIComponent(cat.slug)}`)}</loc>\n`;
-        xml += `    <lastmod>${cat.updated_at ? cat.updated_at.split('T')[0] : nowIso}</lastmod>\n`;
-        xml += `    <changefreq>weekly</changefreq>\n`;
-        xml += `    <priority>0.8</priority>\n`;
-        xml += `  </url>\n`;
-      }
-
-      for (const prod of products) {
-        if (!prod.id) continue;
-        xml += `  <url>\n`;
-        xml += `    <loc>${escapeXml(`${baseUrl}/product/${encodeURIComponent(prod.id)}`)}</loc>\n`;
-        xml += `    <lastmod>${prod.updated_at ? prod.updated_at.split('T')[0] : nowIso}</lastmod>\n`;
-        xml += `    <changefreq>weekly</changefreq>\n`;
-        xml += `    <priority>0.8</priority>\n`;
-        xml += `  </url>\n`;
-      }
-
-      xml += `</urlset>`;
 
       if (sitemapCache.size >= 8) {
         sitemapCache.clear();
       }
-      sitemapCache.set(baseUrl, { xml, expiresAt: Date.now() + SITEMAP_TTL_MS });
+      sitemapCache.set(canonicalOrigin, { xml, expiresAt: Date.now() + SITEMAP_TTL_MS });
 
       res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-      res.setHeader('Cache-Control', 'public, max-age=300');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
       res.send(xml);
     } catch (err) {
       console.error('Error generating sitemap:', err);
-      res.status(500).send('Error generating sitemap');
+      res.status(500).type('text/plain').send('Error generating sitemap');
     }
   });
 

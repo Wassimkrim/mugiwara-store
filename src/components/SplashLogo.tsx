@@ -109,7 +109,8 @@ export default function SplashLogo() {
         alt={settings.store_name || 'MUGIWARA STORE'}
         width={112}
         height={112}
-        decoding="async"
+        fetchPriority="high"
+        decoding="sync"
         className="h-28 w-28 object-contain drop-shadow-xl"
       />
       <p className="mt-3 font-latin text-xl tracking-wider text-white">

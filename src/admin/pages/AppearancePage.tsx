@@ -50,14 +50,17 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
 
   // Live preview in document while editing
   useEffect(() => {
-    applyDynamicTheme({ ...settings, fonts, colors, font_scale: fontScale });
+    applyDynamicTheme(
+      { ...settings, fonts, colors, font_scale: fontScale },
+      { immediateFonts: true }
+    );
   }, [fonts, colors, fontScale, settings]);
 
   const handleRevert = () => {
     setFonts(mergeFontsConfig(settings.fonts));
     setColors({ ...DEFAULT_STORE_COLORS, ...settings.colors });
     setFontScale(settings.font_scale ?? 1);
-    applyDynamicTheme(settings);
+    applyDynamicTheme(settings, { immediateFonts: true });
     showToast('info', 'تم التراجع عن التعديلات');
   };
 
