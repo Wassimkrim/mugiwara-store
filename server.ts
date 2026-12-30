@@ -186,6 +186,25 @@ async function startServer() {
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&apos;');
 
+  // Explicit AI agent & crawler discovery files (never fall back to SPA HTML)
+  const serveDiscoveryFile = (relPath: string, contentType: string) => {
+    const publicPath = path.resolve(__dirname, 'public', relPath);
+    const distPath = path.resolve(__dirname, 'dist', relPath);
+    return (_req: Request, res: express.Response) => {
+      const target = isProd ? distPath : publicPath;
+      res.setHeader('Content-Type', contentType);
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.sendFile(target, (err) => {
+        if (err && !res.headersSent) {
+          res.status(404).type('text/plain').send('Not found');
+        }
+      });
+    };
+  };
+  app.get('/llms.txt', serveDiscoveryFile('llms.txt', 'text/plain; charset=utf-8'));
+  app.get('/.well-known/ard.json', serveDiscoveryFile('.well-known/ard.json', 'application/json; charset=utf-8'));
+  app.get('/robots.txt', serveDiscoveryFile('robots.txt', 'text/plain; charset=utf-8'));
+
   app.get('/sitemap.xml', async (req, res) => {
     try {
       const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
@@ -193,10 +212,10 @@ async function startServer() {
         .trim()
         .toLowerCase();
       const protocol = rawProto === 'http' ? 'http' : 'https';
-      const rawHost = String(req.headers['x-forwarded-host'] || req.get('host') || 'mugiwarastore.dz')
+      const rawHost = String(req.headers['x-forwarded-host'] || req.get('host') || 'www.mugiwarastore.online')
         .split(',')[0]
         .trim();
-      const host = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : 'mugiwarastore.dz';
+      const host = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : 'www.mugiwarastore.online';
       const baseUrl = `${protocol}://${host}`;
 
       const cached = sitemapCache.get(baseUrl);

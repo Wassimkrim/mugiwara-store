@@ -1,0 +1,25 @@
+# MUGIWARA STORE
+
+> MUGIWARA STORE (متجر موغيوارا) is an online gift and custom-print store in Algeria specializing in custom printed mugs, magic heat-reveal mugs, anime and art wall frames, and Infinite Puzzle hexagonal wall frame sets. We deliver across all 58 Algerian wilayas in 24 to 72 hours via ZR EXPRESS with Cash on Delivery (الدفع عند الاستلام).
+
+## Main Pages
+- [Home & Sections](https://www.mugiwarastore.online/): Explore all store collections including printed mugs, frames, and Infinite Puzzle wall art.
+- [Printed & Magic Mugs](https://www.mugiwarastore.online/mugs): Ceramic 325ml mugs and heat-reveal magic mugs featuring anime, gaming, minimal, and custom prints.
+- [Frames & Posters](https://www.mugiwarastore.online/section/frame): Framed wall art and anime posters available in multiple sizes and frame styles.
+- [Infinite Puzzle](https://www.mugiwarastore.online/puzzle): Interactive builder to create custom hexagonal wall frame collages with instant live preview and pricing.
+- [Custom Orders](https://www.mugiwarastore.online/custom-order): Order a personalized mug or frame printed with your own photo, quote, or design.
+
+## Customer Guide & Policies
+- [About MUGIWARA STORE](https://www.mugiwarastore.online/about): Learn about our print quality, durable ceramic materials, and story in Algeria.
+- [Contact & Support](https://www.mugiwarastore.online/contact): Reach our customer support team for orders, custom design requests, and wholesale inquiries.
+- [XML Sitemap](https://www.mugiwarastore.online/sitemap.xml): Live index of all active categories and products available in the store.
+- [Agentic Resource Discovery Manifest](https://www.mugiwarastore.online/.well-known/ard.json): Machine-readable discovery manifest for AI agents.
+
+## Shipping & Payment Details
+- Coverage: All 58 wilayas in Algeria (home delivery and ZR EXPRESS stop-desk pickup).
+- Delivery Time: 24 to 72 hours depending on the wilaya.
+- Payment Method: Cash on Delivery (الدفع عند الاستلام) in Algerian Dinar (DZD / DA).
+- Quality Guarantee: High-resolution fade-resistant printing, protective gift packaging, and easy inspection before payment.
+
+## Optional
+- [متجر موغيوارا للطباعة المخصصة في الجزائر](https://www.mugiwarastore.online/): أفضل متجر لطلب أكواب مطبوعة، أكواب سحرية، إطارات ولوحات أنمي، وبازل سداسي مخصص مع توصيل سريع لجميع الولايات الـ 58 والدفع عند الاستلام.

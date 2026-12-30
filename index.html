@@ -34,18 +34,97 @@
     />
     <meta name="twitter:image" content="/assets/aistudio/LOGO_4_7ac904b3.webp" />
 
-    <!-- Structured Data -->
+    <!-- Structured Data (Rich JSON-LD for Search Engines & AI Assistants) -->
     <script id="structured-data" type="application/ld+json">
       {
         "@context": "https://schema.org",
-        "@type": "Store",
-        "name": "MUGIWARA STORE",
-        "description": "Shop custom printed mugs, magic mugs, anime frames, and infinite puzzle frames in Algeria with fast 58-wilaya delivery.",
-        "image": "/assets/aistudio/LOGO_4_7ac904b3.webp",
-        "currenciesAccepted": "DZD",
-        "areaServed": "DZ"
+        "@graph": [
+          {
+            "@type": "OnlineStore",
+            "@id": "https://www.mugiwarastore.online/#store",
+            "name": "MUGIWARA STORE",
+            "alternateName": "متجر موغيوارا",
+            "url": "https://www.mugiwarastore.online/",
+            "logo": "https://www.mugiwarastore.online/assets/aistudio/LOGO_4_7ac904b3.webp",
+            "image": "https://www.mugiwarastore.online/assets/aistudio/LOGO_4_7ac904b3.webp",
+            "description": "Custom printed mugs, heat-reveal magic mugs, anime frames, posters, and Infinite Puzzle hexagonal wall frames in Algeria with fast 58-wilaya ZR EXPRESS delivery and cash on delivery.",
+            "currenciesAccepted": "DZD",
+            "paymentAccepted": "Cash on Delivery",
+            "areaServed": {
+              "@type": "Country",
+              "name": "Algeria"
+            },
+            "availableLanguage": ["Arabic", "English", "French"],
+            "hasOfferCatalog": {
+              "@type": "OfferCatalog",
+              "name": "MUGIWARA STORE Catalog",
+              "itemListElement": [
+                {
+                  "@type": "OfferCatalog",
+                  "name": "Printed & Magic Mugs (أكواب مطبوعة وسحرية)"
+                },
+                {
+                  "@type": "OfferCatalog",
+                  "name": "Anime Frames & Wall Posters (إطارات ولوحات أنمي)"
+                },
+                {
+                  "@type": "OfferCatalog",
+                  "name": "Infinite Puzzle Hexagonal Wall Frames (بازل سداسي مخصص)"
+                },
+                {
+                  "@type": "OfferCatalog",
+                  "name": "Custom Photo Gifts (طباعة مخصصة حسب الطلب)"
+                }
+              ]
+            }
+          },
+          {
+            "@type": "WebSite",
+            "@id": "https://www.mugiwarastore.online/#website",
+            "url": "https://www.mugiwarastore.online/",
+            "name": "MUGIWARA STORE",
+            "inLanguage": ["ar-DZ", "en", "fr"],
+            "publisher": {
+              "@id": "https://www.mugiwarastore.online/#store"
+            }
+          },
+          {
+            "@type": "FAQPage",
+            "mainEntity": [
+              {
+                "@type": "Question",
+                "name": "Does MUGIWARA STORE deliver to all wilayas in Algeria?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes, we deliver to all 58 Algerian wilayas via ZR EXPRESS (home delivery or stop-desk pickup) within 24 to 72 hours."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "How can I pay for my order?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Payment is Cash on Delivery (الدفع عند الاستلام) in Algerian Dinar (DZD) after receiving your order."
+                }
+              },
+              {
+                "@type": "Question",
+                "name": "Can I order a mug or frame with my own custom photo or design?",
+                "acceptedAnswer": {
+                  "@type": "Answer",
+                  "text": "Yes, through the Custom Order page or the Infinite Puzzle builder, you can upload your own images and customize your mug or hexagonal wall frame set."
+                }
+              }
+            ]
+          }
+        ]
       }
     </script>
+
+    <!-- AI Agent & Crawler Discovery -->
+    <link rel="llms-txt" type="text/plain" href="/llms.txt" />
+    <link rel="ard" type="application/json" href="/.well-known/ard.json" />
+    <link rel="sitemap" type="application/xml" href="/sitemap.xml" />
 
     <!-- Network preconnect to database origin -->
     <link rel="dns-prefetch" href="https://jhfoebxozcmhkoogzqcv.supabase.co" />

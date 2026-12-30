@@ -28,6 +28,51 @@ export default defineConfig(() => {
           }
         },
       },
+      // Inline compiled CSS into dist/index.html at build time to eliminate
+      // render-blocking stylesheet network requests (improves FCP & LCP with zero FOUC).
+      (() => {
+        const inlinedCssPaths = new Set<string>();
+        return {
+          name: 'inline-compiled-css',
+          apply: 'build' as const,
+          transformIndexHtml: {
+            order: 'post' as const,
+            handler(
+              html: string,
+              ctx: { bundle?: Record<string, { type: string; source?: string | Uint8Array }> }
+            ) {
+              const bundle = ctx.bundle;
+              if (!bundle) return html;
+              return html.replace(
+                /<link\b[^>]*rel=["']stylesheet["'][^>]*href=["'](\/[^"']+\.css)["'][^>]*\/?>/gi,
+                (fullTag, href: string) => {
+                  const key = href.replace(/^\//, '');
+                  const chunk = bundle[key];
+                  if (!chunk || chunk.type !== 'asset' || !chunk.source) return fullTag;
+                  const rawCss =
+                    typeof chunk.source === 'string'
+                      ? chunk.source
+                      : Buffer.from(chunk.source).toString('utf-8');
+                  if (!rawCss) return fullTag;
+                  inlinedCssPaths.add(key);
+                  const safeCss = rawCss.replace(/<\/style/gi, '<\\/style');
+                  return `<style>${safeCss}</style>`;
+                }
+              );
+            },
+          },
+          closeBundle(error?: Error): void {
+            if (error || inlinedCssPaths.size === 0) return;
+            const distDir = path.resolve(rootDir, 'dist');
+            for (const rel of inlinedCssPaths) {
+              const full = path.resolve(distDir, rel);
+              if (fs.existsSync(full)) {
+                fs.rmSync(full, { force: true });
+              }
+            }
+          },
+        };
+      })(),
     ],
     resolve: {
       dedupe: ['react', 'react-dom', 'react-router-dom'],

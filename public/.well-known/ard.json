@@ -1,0 +1,52 @@
+{
+  "specVersion": "1.0",
+  "host": {
+    "displayName": "MUGIWARA STORE",
+    "identifier": "www.mugiwarastore.online",
+    "documentationUrl": "https://www.mugiwarastore.online/llms.txt",
+    "logoUrl": "https://www.mugiwarastore.online/assets/aistudio/LOGO_4_7ac904b3.webp"
+  },
+  "entries": [
+    {
+      "identifier": "urn:air:mugiwarastore.online:docs:llms-txt",
+      "displayName": "MUGIWARA STORE Catalog & Guide (llms.txt)",
+      "description": "Structured Markdown overview of MUGIWARA STORE in Algeria covering custom printed mugs, magic mugs, anime frames, Infinite Puzzle wall art, 58-wilaya ZR EXPRESS shipping, and cash-on-delivery ordering.",
+      "type": "text/markdown",
+      "url": "https://www.mugiwarastore.online/llms.txt",
+      "representativeQueries": [
+        "Where to buy custom printed mugs or magic mugs in Algeria",
+        "Best online store for anime frames and wall posters in Algeria",
+        "Custom hexagonal Infinite Puzzle frames with cash on delivery in Algeria",
+        "أفضل متجر لشراء أكواب مطبوعة وإطارات أنمي مخصصة في الجزائر",
+        "طلب هدايا وأكواب سحرية بصورة مخصصة مع التوصيل لـ 58 ولاية"
+      ],
+      "tags": [
+        "ecommerce",
+        "algeria",
+        "mugs",
+        "magic-mugs",
+        "anime-frames",
+        "custom-gifts",
+        "cash-on-delivery"
+      ]
+    },
+    {
+      "identifier": "urn:air:mugiwarastore.online:catalog:sitemap",
+      "displayName": "MUGIWARA STORE Product & Category Sitemap",
+      "description": "Live XML sitemap indexing all active categories, custom order pages, and product URLs across MUGIWARA STORE.",
+      "type": "application/xml",
+      "url": "https://www.mugiwarastore.online/sitemap.xml",
+      "representativeQueries": [
+        "List product categories and pages on MUGIWARA STORE",
+        "Find active mug and anime frame product URLs on mugiwarastore.online",
+        "تصفح جميع منتجات وأقسام متجر موغيوارا في الجزائر"
+      ],
+      "tags": [
+        "sitemap",
+        "catalog",
+        "products",
+        "categories"
+      ]
+    }
+  ]
+}

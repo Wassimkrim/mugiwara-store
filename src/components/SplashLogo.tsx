@@ -107,6 +107,9 @@ export default function SplashLogo() {
       <img
         src={settings.logo_url || '/assets/aistudio/LOGO_4_7ac904b3.webp'}
         alt={settings.store_name || 'MUGIWARA STORE'}
+        width={112}
+        height={112}
+        decoding="async"
         className="h-28 w-28 object-contain drop-shadow-xl"
       />
       <p className="mt-3 font-latin text-xl tracking-wider text-white">
