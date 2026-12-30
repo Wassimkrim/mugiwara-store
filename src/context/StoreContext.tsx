@@ -2,6 +2,8 @@ import React, { createContext, useContext, useEffect, useLayoutEffect, useState,
 import { getBootState, subscribeBootState } from '../lib/boot';
 import { isAbortError, stableHash } from '../lib/cache';
 import { optimizeStorageUrl } from '../lib/media';
+import { scheduleIdleTask } from '../lib/prefetch';
+import { fetchEnabledWilayas } from '../services/delivery';
 import {
   fetchStorefrontSnapshot,
   getInitialStorefrontSnapshot,
@@ -23,6 +25,7 @@ interface OrderModalState {
   singleProduct?: Product;
   isDirectOrder?: boolean;
   initialQty?: number;
+  customDesignUrls?: string[];
 }
 
 interface StoreContextValue extends StorefrontSnapshot {
@@ -36,14 +39,15 @@ interface StoreContextValue extends StorefrontSnapshot {
     selectedColor?: ProductColor,
     selectedType?: { type_id: string; name: string; extra: number; image?: string },
     selectedSize?: { name: string; extra: number; image?: string },
-    displayImage?: string
+    displayImage?: string,
+    customDesignUrls?: string[]
   ) => void;
   openPuzzleOrder: (params: {
     cells: PuzzleCell[];
     price: number;
     summary: PuzzleSummary;
   }) => void;
-  openCartOrder: (items: OrderItemPayload[]) => void;
+  openCartOrder: (items: OrderItemPayload[], customDesignUrls?: string[]) => void;
   closeOrderModal: () => void;
   cartIconRef: React.RefObject<HTMLButtonElement | null>;
 }
@@ -294,8 +298,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const unsubscribe = subscribeToStorefrontChanges(() => {
       void refreshStorefront();
     });
+    const cancelIdleRates = scheduleIdleTask(() => {
+      void fetchEnabledWilayas(controller.signal).then((res) => {
+        if (!controller.signal.aborted && res.rates.length > 0) {
+          setSnapshot((prev) =>
+            stableHash(prev.deliveryRates) === stableHash(res.rates)
+              ? prev
+              : { ...prev, deliveryRates: res.rates }
+          );
+        }
+      });
+    }, 1800);
     return () => {
       controller.abort();
+      cancelIdleRates();
       unsubscribe();
     };
   }, [refreshStorefront]);
@@ -307,7 +323,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       selectedColor?: ProductColor,
       selectedType?: { type_id: string; name: string; extra: number; image?: string },
       selectedSize?: { name: string; extra: number; image?: string },
-      displayImage?: string
+      displayImage?: string,
+      customDesignUrls?: string[]
     ) => {
       const typeExtra = selectedType ? Math.max(0, Number(selectedType.extra) || 0) : 0;
       const sizeExtra = selectedSize ? Math.max(0, Number(selectedSize.extra) || 0) : 0;
@@ -338,6 +355,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         singleProduct: product,
         isDirectOrder: true,
         initialQty: qty,
+        customDesignUrls: customDesignUrls?.filter(Boolean),
       });
     },
     []
@@ -363,17 +381,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         ],
         singleProduct: undefined,
         isDirectOrder: true,
+        customDesignUrls: undefined,
       });
     },
     []
   );
 
-  const openCartOrder = useCallback((items: OrderItemPayload[]) => {
+  const openCartOrder = useCallback((items: OrderItemPayload[], customDesignUrls?: string[]) => {
     setOrderModal({
       open: true,
       items,
       singleProduct: undefined,
       isDirectOrder: false,
+      customDesignUrls: customDesignUrls?.filter(Boolean),
     });
   }, []);
 

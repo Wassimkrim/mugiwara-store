@@ -89,6 +89,15 @@ export default function CartDrawer() {
   const handleCheckout = () => {
     if (items.length === 0) return;
     setIsCartOpen(false);
+    const attachedDesignUrls = Array.from(
+      new Set(
+        items.flatMap((item) =>
+          item.kind !== 'puzzle' && Array.isArray(item.custom_design_paths)
+            ? item.custom_design_paths.filter(Boolean)
+            : []
+        )
+      )
+    );
     openCartOrder(
       items.map((item) => {
         if (item.kind === 'puzzle') {
@@ -143,7 +152,8 @@ export default function CartDrawer() {
           price: item.product.price + extra,
           image: resolvedImg,
         };
-      })
+      }),
+      attachedDesignUrls.length > 0 ? attachedDesignUrls : undefined
     );
   };
 
@@ -275,6 +285,7 @@ export default function CartDrawer() {
                     size,
                     size_extra,
                     size_image,
+                    custom_design_paths,
                   } = item;
                   const unitPrice =
                     product.price +
@@ -298,7 +309,7 @@ export default function CartDrawer() {
                   const itemImage = sizeImg || variantImg || colorImg || product.images?.[0];
                   return (
                     <div
-                      key={`${product.id}-${color || ''}-${type_id || ''}-${size || ''}`}
+                      key={`${product.id}-${color || ''}-${type_id || ''}-${size || ''}-${(custom_design_paths || []).join('|')}`}
                       className="flex items-center gap-3 rounded-2xl bg-white p-2.5 shadow-xs border border-[#8ED8F8]/30"
                     >
                       <div
@@ -351,6 +362,11 @@ export default function CartDrawer() {
                             </span>
                           </div>
                         )}
+                        {custom_design_paths && custom_design_paths.length > 0 && (
+                          <p className="mt-0.5 inline-flex items-center gap-1 rounded-full bg-[#EBF7FD] px-2 py-0.5 font-arabic text-[10.5px] font-bold text-[#007FB0]">
+                            <span>{custom_design_paths.length} صورة مرفقة</span>
+                          </p>
+                        )}
                         <p dir="ltr" className="font-latin text-base font-extrabold text-black mt-0.5 text-right tabular-nums">
                           {unitPrice * qty} {currency}
                         </p>
@@ -358,7 +374,9 @@ export default function CartDrawer() {
                         <div className="mt-2 flex items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => updateQty(product.id, qty - 1, color, type_id, size)}
+                            onClick={() =>
+                              updateQty(product.id, qty - 1, color, type_id, size, custom_design_paths)
+                            }
                             aria-label="إنقاص الكمية"
                             className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
                           >
@@ -369,7 +387,9 @@ export default function CartDrawer() {
                           </span>
                           <button
                             type="button"
-                            onClick={() => updateQty(product.id, qty + 1, color, type_id, size)}
+                            onClick={() =>
+                              updateQty(product.id, qty + 1, color, type_id, size, custom_design_paths)
+                            }
                             aria-label="زيادة الكمية"
                             className="flex h-8 w-8 items-center justify-center rounded-full bg-slate-100 text-slate-700 hover:bg-slate-200 cursor-pointer"
                           >
@@ -380,7 +400,9 @@ export default function CartDrawer() {
 
                       <button
                         type="button"
-                        onClick={() => removeItem(product.id, color, type_id, size)}
+                        onClick={() =>
+                          removeItem(product.id, color, type_id, size, custom_design_paths)
+                        }
                         aria-label="حذف المنتج"
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-red-500 hover:bg-red-50 cursor-pointer"
                       >

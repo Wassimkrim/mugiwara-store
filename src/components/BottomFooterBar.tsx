@@ -12,7 +12,7 @@ export default function BottomFooterBar() {
   return (
     <footer className="mt-5">
       <div
-        className="w-full rounded-full px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 text-white/95 backdrop-blur-sm"
+        className="mgw-liquid-glass w-full rounded-full px-4 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2 text-white/95"
         style={{ backgroundColor: 'rgba(0, 110, 160, 0.35)' }}
       >
         <span className="font-latin text-[10px] sm:text-xs lg:text-[13px] tracking-wide">

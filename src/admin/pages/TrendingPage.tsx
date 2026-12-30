@@ -3,6 +3,7 @@ import { Eye, Flame, Loader2, Pin, PinOff, RefreshCw, Save, ShoppingCart } from 
 import NumberInput from '../components/NumberInput';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import {
   fetchAdminProductStats,
   getTrendingProducts,
@@ -31,6 +32,7 @@ export default function TrendingPage({
   onRefresh,
 }: TrendingPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [activeSection, setActiveSection] = useState<ProductSection>('mugs');
   const [config, setConfig] = useState<TrendingConfig>(
     settings.trending_config || { mode: 'mixed', days: 30, limit: 15 }
@@ -74,6 +76,11 @@ export default function TrendingPage({
   };
 
   const handleSaveConfig = async () => {
+    const ok = await confirmChange({
+      title: 'تأكيد حفظ الإعدادات',
+      message: 'هل تريد حفظ إعدادات قسم الأكثر رواجاً؟',
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       await saveSettingKey('trending_config', config);
@@ -116,6 +123,13 @@ export default function TrendingPage({
   }, [stats, products, activeSection, catF]);
 
   const togglePin = async (p: Product) => {
+    const ok = await confirmChange({
+      title: p.is_trending ? 'تأكيد إلغاء التثبيت' : 'تأكيد التثبيت',
+      message: p.is_trending
+        ? `هل تريد إزالة "${p.name}" من قائمة الأكثر رواجاً؟`
+        : `هل تريد تثبيت "${p.name}" في قائمة الأكثر رواجاً؟`,
+    });
+    if (!ok) return;
     await upsertProduct({ id: p.id, is_trending: !p.is_trending });
     await onRefresh();
     await loadStats(config.days, activeSection, config.limit);

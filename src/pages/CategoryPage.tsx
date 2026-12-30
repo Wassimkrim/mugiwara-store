@@ -379,6 +379,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
     void loadPageData(controller.signal);
     const intervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void loadPageData();
     }, 300_000);
     return () => {
@@ -403,6 +404,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
   // Accept ?sub= only if that sub_filter belongs to this category row
   const urlSubParam = searchParams.get('sub');
+  const urlTypeParam = searchParams.get('type');
   useEffect(() => {
     if (sectionMode || !activeCategory) {
       setSelectedSubFilterId(null);
@@ -442,8 +444,6 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   }, [visibleCategories, visualSelectedCat]);
 
   useEffect(() => {
-    setSelectedSubFilterId(null);
-    setSelectedTypeId(null);
     setVisibleCount(10);
     setPendingSlug(null);
     pendingSlugRef.current = null;
@@ -495,9 +495,23 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   }, [visibleCategories.length, activeCategory?.id, sectionMode]);
 
   const sectionTypes = useMemo(() => {
-    if (sectionMode !== 'mugs' && sectionMode !== 'poster') return [];
-    return getOrderedSectionTypes(sectionProductTypes, sectionMode);
-  }, [sectionProductTypes, sectionMode]);
+    if (!targetSection) return [];
+    return getOrderedSectionTypes(sectionProductTypes, targetSection);
+  }, [sectionProductTypes, targetSection]);
+
+  // Accept ?type= only if that product type belongs to the active section
+  useEffect(() => {
+    if (!urlTypeParam) {
+      setSelectedTypeId(null);
+      return;
+    }
+    if (sectionTypes.length === 0) return;
+    if (sectionTypes.some((pt) => pt.id === urlTypeParam)) {
+      setSelectedTypeId(urlTypeParam);
+    } else {
+      setSelectedTypeId(null);
+    }
+  }, [sectionTypes, urlTypeParam]);
 
   const hideNoImage = shouldHideProductsWithoutImage(settings);
 
@@ -581,11 +595,35 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
   const handleSelectSubFilter = (subId: string | null) => {
     setSelectedSubFilterId(subId);
     setVisibleCount(10);
-    if (subId) {
-      setSearchParams({ sub: subId }, { replace: true });
-    } else {
-      setSearchParams({}, { replace: true });
-    }
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (subId) {
+          next.set('sub', subId);
+        } else {
+          next.delete('sub');
+        }
+        return next;
+      },
+      { replace: true }
+    );
+  };
+
+  const handleSelectType = (typeId: string | null) => {
+    setSelectedTypeId(typeId);
+    setVisibleCount(10);
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        if (typeId) {
+          next.set('type', typeId);
+        } else {
+          next.delete('type');
+        }
+        return next;
+      },
+      { replace: true }
+    );
   };
 
   const isPopNav = (navType === 'POP' || isPopSnap) && !pendingSlug;
@@ -623,7 +661,7 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
 
           {visibleCategories.length > 0 && (
             <div
-              className={`relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-1.5 sm:px-5 sm:py-2 backdrop-blur-sm min-h-[76px] sm:min-h-[108px] ${
+              className={`mgw-liquid-glass relative w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-1.5 sm:px-5 sm:py-2 min-h-[76px] sm:min-h-[108px] ${
                 pendingSlug ? 'pointer-events-none' : ''
               }`}
               style={{ backgroundColor: 'var(--color-pill-dark)' }}
@@ -708,15 +746,12 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
         </section>
       )}
 
-      {sectionMode && (sectionMode === 'poster' || sectionMode === 'mugs') && sectionTypes.length > 0 && (
+      {sectionTypes.length > 0 && (
         <ProductTypesRow
           title={settings.interface_texts?.products_title || 'Products'}
           types={sectionTypes}
           selectedTypeId={selectedTypeId}
-          onSelectType={(typeId) => {
-            setSelectedTypeId(typeId);
-            setVisibleCount(10);
-          }}
+          onSelectType={handleSelectType}
         />
       )}
 
@@ -803,10 +838,21 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
             <div className="min-h-[320px]" aria-hidden="true" />
           )
         ) : filteredProducts.length === 0 && targetSection !== 'puzzle' ? (
-          <div className="rounded-2xl bg-white/85 p-8 text-center">
+          <div dir="rtl" className="rounded-2xl bg-white/85 p-8 text-center">
             <p className="font-arabic text-base text-slate-600">
-              لا توجد منتجات في هذا الصنف حالياً
+              {selectedTypeId
+                ? 'لا توجد منتجات من هذا النوع في هذا الصنف حالياً'
+                : 'لا توجد منتجات في هذا الصنف حالياً'}
             </p>
+            {selectedTypeId && (
+              <button
+                type="button"
+                onClick={() => handleSelectType(null)}
+                className="mt-3 rounded-full bg-[#00AEEF] px-5 py-1.5 font-arabic text-xs sm:text-sm text-white hover:brightness-105 cursor-pointer"
+              >
+                عرض جميع المنتجات
+              </button>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3.5">
@@ -834,10 +880,21 @@ export default function CategoryPage({ sectionMode }: CategoryPageProps) {
         )}
 
         {!pageLoading && targetSection === 'puzzle' && filteredProducts.length === 0 && (
-          <div className="mt-3 rounded-2xl bg-white/85 p-6 text-center">
+          <div dir="rtl" className="mt-3 rounded-2xl bg-white/85 p-6 text-center">
             <p className="font-arabic text-sm sm:text-base text-slate-600">
-              لا توجد منتجات في هذا الصنف حالياً
+              {selectedTypeId
+                ? 'لا توجد منتجات من هذا النوع في هذا الصنف حالياً'
+                : 'لا توجد منتجات في هذا الصنف حالياً'}
             </p>
+            {selectedTypeId && (
+              <button
+                type="button"
+                onClick={() => handleSelectType(null)}
+                className="mt-3 rounded-full bg-[#00AEEF] px-5 py-1.5 font-arabic text-xs sm:text-sm text-white hover:brightness-105 cursor-pointer"
+              >
+                عرض جميع المنتجات
+              </button>
+            )}
           </div>
         )}
 

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Megaphone, Plus, Save, Trash2 } from 'lucide-react';
 import { useAdminToast } from '../components/Toast';
+import AdminConfirmBar from '../components/AdminConfirmBar';
 import { saveSettingKey } from '../../services/adminService';
 import type { PromoMessage, SectionKey, StoreSettings } from '../../types/store';
 
@@ -42,6 +43,39 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
     return [];
   });
   const [saving, setSaving] = useState(false);
+
+  const savedBaseline = useMemo(() => {
+    const existing = settings.promo_strip?.messages || [];
+    const msgs: PromoMessage[] =
+      existing.length > 0
+        ? existing.map((m) => ({ ...m, section: m.section || 'mugs' }))
+        : settings.promo_strip?.text
+          ? [
+              {
+                id: 'default-1',
+                text: settings.promo_strip.text,
+                text_en: '',
+                link: settings.promo_strip.link || '/mugs',
+                section: 'mugs',
+                active: true,
+              },
+            ]
+          : [];
+    return {
+      enabled: settings.promo_strip?.enabled !== false,
+      messages: msgs,
+    };
+  }, [settings.promo_strip]);
+
+  const isDirty =
+    enabled !== savedBaseline.enabled ||
+    JSON.stringify(messages) !== JSON.stringify(savedBaseline.messages);
+
+  const handleRevert = () => {
+    setEnabled(savedBaseline.enabled);
+    setMessages(savedBaseline.messages);
+    showToast('info', 'تم التراجع عن تعديلات الشريط الترويجي');
+  };
 
   const countsBySection = useMemo(() => {
     const counts: Record<SectionKey, number> = { mugs: 0, poster: 0, puzzle: 0 };
@@ -260,6 +294,16 @@ export default function PromoPage({ settings, onRefresh }: PromoPageProps) {
           ))
         )}
       </div>
+
+      <AdminConfirmBar
+        visible={isDirty}
+        saving={saving}
+        message="تم تعديل الشريط الترويجي — تأكيد أم رجوع؟"
+        confirmLabel="تأكيد التعديل"
+        cancelLabel="رجوع"
+        onConfirm={() => void handleSave()}
+        onCancel={handleRevert}
+      />
     </div>
   );
 }

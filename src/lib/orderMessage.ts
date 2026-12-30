@@ -16,8 +16,8 @@ export const DEFAULT_WHATSAPP_ORDER_SETTINGS = {
 export function formatPriceWithSpaces(amount: number, currency = 'DA'): string {
   const rounded = Math.round(Number(amount) || 0);
   const sign = rounded < 0 ? '-' : '';
-  const grouped = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-  return `${sign}${grouped} ${currency}`;
+  const grouped = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `\u200E${sign}${grouped} ${currency}\u200E`;
 }
 
 export function formatWhatsappDigits(raw: string): string {
@@ -176,7 +176,7 @@ function buildMessageBody(
   lines.push(`المجموع: ${formatPriceWithSpaces(summary.subtotal, currency)}`);
   if (Number(summary.discount || 0) > 0) {
     const codeLabel = summary.coupon_code ? ` (${summary.coupon_code})` : '';
-    lines.push(`الخصم${codeLabel}: -${formatPriceWithSpaces(summary.discount, currency)}`);
+    lines.push(`الخصم${codeLabel}: ${formatPriceWithSpaces(-Math.abs(Number(summary.discount) || 0), currency)}`);
   }
   lines.push(
     `التوصيل: ${

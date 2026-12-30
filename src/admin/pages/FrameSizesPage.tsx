@@ -3,6 +3,7 @@ import { Check, Edit3, Info, Layers, Plus, Ruler, Trash2, X } from 'lucide-react
 import ConfirmDialog from '../components/ConfirmDialog';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import { bulkUpdateProductSize, saveFrameSizes } from '../../services/adminService';
 import type { Product, ProductSection, StoreSettings } from '../../types/store';
 
@@ -29,6 +30,7 @@ export default function FrameSizesPage({
   onRefresh,
 }: FrameSizesPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [sizes, setSizes] = useState<string[]>(() => settings.frame_sizes || []);
   const [newSize, setNewSize] = useState('');
   const [targetSection, setTargetSection] = useState<ProductSection>('poster');
@@ -64,6 +66,11 @@ export default function FrameSizesPage({
       showToast('error', 'هذا المتغير موجود مسبقاً');
       return;
     }
+    const ok = await confirmChange({
+      title: 'تأكيد إضافة متغير',
+      message: `هل تريد إضافة "${clean}" إلى قائمة المقاسات والمتغيرات؟`,
+    });
+    if (!ok) return;
     setNewSize('');
     await persistSizes([...sizes, clean], 'تمت إضافة المتغير إلى المكتبة');
   };
@@ -78,6 +85,11 @@ export default function FrameSizesPage({
       showToast('error', 'هذا المتغير موجود مسبقاً');
       return;
     }
+    const ok = await confirmChange({
+      title: 'تأكيد تعديل المتغير',
+      message: `هل تريد تغيير "${sizes[idx]}" إلى "${clean}"؟`,
+    });
+    if (!ok) return;
     const next = sizes.map((s, i) => (i === idx ? clean : s));
     setEditingIdx(null);
     await persistSizes(next, 'تم تحديث المتغير');

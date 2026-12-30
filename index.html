@@ -209,8 +209,13 @@
           };
 
           addImgPreload(logoUrl, false);
-          if (isSectionsHome && cachedSections && cachedSections[0] && cachedSections[0].image_url) {
-            addImgPreload(optUrl(cachedSections[0].image_url), true);
+          if (isSectionsHome && cachedSections) {
+            if (cachedSections[0] && cachedSections[0].image_url) {
+              addImgPreload(optUrl(cachedSections[0].image_url), true);
+            }
+            if (cachedSections[1] && cachedSections[1].image_url) {
+              addImgPreload(optUrl(cachedSections[1].image_url), false);
+            }
           }
 
           if (!isAdmin && typeof window.fetch === 'function') {

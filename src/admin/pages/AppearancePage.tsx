@@ -3,6 +3,7 @@ import { Palette, RotateCcw, Save } from 'lucide-react';
 import ColorPicker from '../components/ColorPicker';
 import FontPicker from '../components/FontPicker';
 import { useAdminToast } from '../components/Toast';
+import AdminConfirmBar from '../components/AdminConfirmBar';
 import { applyDynamicTheme } from '../../context/StoreContext';
 import {
   DEFAULT_FONTS_CONFIG,
@@ -38,10 +39,27 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
   const [fontScale, setFontScale] = useState<number>(settings.font_scale ?? 1);
   const [saving, setSaving] = useState(false);
 
+  const savedFonts = mergeFontsConfig(settings.fonts);
+  const savedColors = { ...DEFAULT_STORE_COLORS, ...settings.colors };
+  const savedScale = settings.font_scale ?? 1;
+
+  const isDirty =
+    JSON.stringify(fonts) !== JSON.stringify(savedFonts) ||
+    JSON.stringify(colors) !== JSON.stringify(savedColors) ||
+    fontScale !== savedScale;
+
   // Live preview in document while editing
   useEffect(() => {
     applyDynamicTheme({ ...settings, fonts, colors, font_scale: fontScale });
   }, [fonts, colors, fontScale, settings]);
+
+  const handleRevert = () => {
+    setFonts(mergeFontsConfig(settings.fonts));
+    setColors({ ...DEFAULT_STORE_COLORS, ...settings.colors });
+    setFontScale(settings.font_scale ?? 1);
+    applyDynamicTheme(settings);
+    showToast('info', 'تم التراجع عن التعديلات');
+  };
 
   const handleSaveAll = async () => {
     setSaving(true);
@@ -162,6 +180,16 @@ export default function AppearancePage({ settings, onRefresh }: AppearancePagePr
           />
         </div>
       </div>
+
+      <AdminConfirmBar
+        visible={isDirty}
+        saving={saving}
+        message="تم تعديل الخطوط أو الألوان — هل تريد التأكيد أم الرجوع؟"
+        confirmLabel="تأكيد التعديل"
+        cancelLabel="رجوع"
+        onConfirm={() => void handleSaveAll()}
+        onCancel={handleRevert}
+      />
     </div>
   );
 }

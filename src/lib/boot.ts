@@ -4,7 +4,6 @@ import { printBootPerfSummary, recordSplashHidden } from './perf';
 import { prefetchImageUrl } from './prefetch';
 import {
   fetchStorefrontSnapshot,
-  getInitialStorefrontSnapshot,
   hasCachedStorefrontSnapshot,
 } from '../services/storeService';
 import {
@@ -27,8 +26,8 @@ import type { SectionKey } from '../types/store';
 
 export const SPLASH_SESSION_KEY = 'mgw_splash_seen';
 export const BOOT_MIN_SPLASH_MS = 0;
-export const BOOT_MAX_SPLASH_MS = 180;
-export const BOOT_EXIT_FADE_MS = 60;
+export const BOOT_MAX_SPLASH_MS = 90;
+export const BOOT_EXIT_FADE_MS = 50;
 
 interface BootState {
   started: boolean;
@@ -75,8 +74,14 @@ function hasWarmCacheForRoute(pathname: string): boolean {
     );
   }
 
-  if (pathname === '/section/poster' || pathname === '/puzzle' || pathname === '/section/puzzle') {
-    const sec: SectionKey = pathname === '/section/poster' ? 'poster' : 'puzzle';
+  if (
+    pathname === '/section/poster' ||
+    pathname === '/section/frame' ||
+    pathname === '/puzzle' ||
+    pathname === '/section/puzzle'
+  ) {
+    const sec: SectionKey =
+      pathname === '/section/poster' || pathname === '/section/frame' ? 'poster' : 'puzzle';
     return (
       getCachedSectionCategories(sec) !== null &&
       getCachedSectionProducts(sec) !== null
@@ -112,25 +117,30 @@ async function preloadRouteCriticalData(pathname: string): Promise<void> {
   }
 
   if (pathname === '/mugs' || pathname === '/section/mugs') {
-    const { snapshot } = getInitialStorefrontSnapshot();
-    const limit = snapshot.settings.trending_config?.limit || 15;
     await Promise.all([
       fetchSectionHeroSlides('mugs'),
       fetchSectionCategories('mugs'),
       fetchSectionProductTypes('mugs'),
-      getTrendingProducts({ section: 'mugs', limit }),
+      fetchSectionProducts({ section: 'mugs' }),
+      getTrendingProducts({ section: 'mugs', limit: 8 }),
     ]);
     return;
   }
 
-  if (pathname === '/section/poster' || pathname === '/puzzle' || pathname === '/section/puzzle') {
-    const sec: SectionKey = pathname === '/section/poster' ? 'poster' : 'puzzle';
+  if (
+    pathname === '/section/poster' ||
+    pathname === '/section/frame' ||
+    pathname === '/puzzle' ||
+    pathname === '/section/puzzle'
+  ) {
+    const sec: SectionKey =
+      pathname === '/section/poster' || pathname === '/section/frame' ? 'poster' : 'puzzle';
     await Promise.all([
       fetchSectionHeroSlides(sec),
       fetchSectionCategories(sec),
       fetchSectionProductTypes(sec),
       fetchSectionProducts({ section: sec }),
-      getTrendingProducts({ section: sec, limit: 9 }),
+      getTrendingProducts({ section: sec, limit: 8 }),
     ]);
     return;
   }
@@ -147,7 +157,7 @@ async function preloadRouteCriticalData(pathname: string): Promise<void> {
         fetchCategorySubFilters(cachedCat.id),
         fetchSectionProductTypes(catSection),
         fetchSectionProducts({ section: catSection, categoryId: cachedCat.id }),
-        getTrendingProducts({ section: catSection, categoryId: cachedCat.id, limit: 9 }),
+        getTrendingProducts({ section: catSection, categoryId: cachedCat.id, limit: 8 }),
       ]);
       return;
     }
@@ -160,7 +170,7 @@ async function preloadRouteCriticalData(pathname: string): Promise<void> {
       fetchCategorySubFilters(resolved.id),
       fetchSectionProductTypes(catSection),
       fetchSectionProducts({ section: catSection, categoryId: resolved.id }),
-      getTrendingProducts({ section: catSection, categoryId: resolved.id, limit: 9 }),
+      getTrendingProducts({ section: catSection, categoryId: resolved.id, limit: 8 }),
     ]);
     return;
   }

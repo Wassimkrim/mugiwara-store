@@ -4,6 +4,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import ImageUploader from '../components/ImageUploader';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import {
   adminCloneCategoryRpc,
   deleteCategory,
@@ -41,6 +42,7 @@ export default function CategoriesPage({
     active: true,
   });
   const [saving, setSaving] = useState(false);
+  const { confirmChange } = useAdminConfirm();
   const [cloningId, setCloningId] = useState<string | null>(null);
   const [cloneTargets, setCloneTargets] = useState<Record<string, ProductSection>>({});
   const [bulkText, setBulkText] = useState('');
@@ -106,6 +108,13 @@ export default function CategoriesPage({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name?.trim()) return;
+    const ok = await confirmChange({
+      title: form.id ? 'تأكيد تعديل الصنف' : 'تأكيد إضافة صنف',
+      message: form.id
+        ? `هل تريد حفظ التعديلات على الصنف "${form.name.trim()}"؟`
+        : `هل تريد إضافة الصنف الجديد "${form.name.trim()}"؟`,
+    });
+    if (!ok) return;
     const targetSec: ProductSection = activeSection;
     setSaving(true);
     try {
@@ -132,6 +141,11 @@ export default function CategoriesPage({
       .map((l) => l.trim())
       .filter(Boolean);
     if (lines.length === 0) return;
+    const ok = await confirmChange({
+      title: 'تأكيد الإضافة المتعددة',
+      message: `هل تريد إضافة ${lines.length} أصناف إلى قسم ${activeSectionLabel}؟`,
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       for (let i = 0; i < lines.length; i++) {
@@ -158,6 +172,11 @@ export default function CategoriesPage({
   };
 
   const handleReorder = async (next: Category[]) => {
+    const ok = await confirmChange({
+      title: 'تأكيد تغيير الترتيب',
+      message: 'هل تريد حفظ الترتيب الجديد للأصناف؟',
+    });
+    if (!ok) return;
     try {
       await Promise.all(
         next.map((c, idx) =>
@@ -174,11 +193,16 @@ export default function CategoriesPage({
   const handleCloneCategory = async (cat: Category) => {
     const otherSections = SECTION_TABS.filter((t) => t.key !== activeSection);
     const targetSec = cloneTargets[cat.id] || otherSections[0].key;
+    const targetLabel = SECTION_TABS.find((t) => t.key === targetSec)?.label || targetSec;
+    const ok = await confirmChange({
+      title: 'تأكيد نسخ الصنف',
+      message: `هل تريد نسخ "${cat.name}" إلى قسم ${targetLabel}؟`,
+    });
+    if (!ok) return;
     setCloningId(cat.id);
     try {
       await adminCloneCategoryRpc(cat.id, targetSec);
       await onRefresh();
-      const targetLabel = SECTION_TABS.find((t) => t.key === targetSec)?.label || targetSec;
       showToast('success', `تم نسخ "${cat.name}" وأسماء الأنمي إلى قسم ${targetLabel} (بدون منتجات)`);
     } catch (err) {
       showToast('error', err instanceof Error ? err.message : 'تعذر نسخ الصنف');
@@ -190,6 +214,11 @@ export default function CategoriesPage({
   const handleAddSubFilter = async () => {
     const targetCat = sectionCategories.find((c) => c.id === sfCatId)?.id || sectionCategories[0]?.id;
     if (!targetCat || !sfName.trim()) return;
+    const ok = await confirmChange({
+      title: 'تأكيد إضافة تصنيف فرعي',
+      message: `هل تريد إضافة التصنيف الفرعي "${sfName.trim()}"؟`,
+    });
+    if (!ok) return;
     try {
       await upsertSubFilter({
         category_id: targetCat,

@@ -30,7 +30,64 @@ export function stableHash(value: unknown): string {
 }
 
 // In-memory mirror avoids repeated JSON.parse on same-session reads
+const MAX_MEMORY_MIRROR_ENTRIES = 160;
 const memoryMirror = new Map<string, CacheEnvelope<unknown>>();
+
+function setMemoryMirror(fullKey: string, envelope: CacheEnvelope<unknown>): void {
+  if (memoryMirror.has(fullKey)) {
+    memoryMirror.delete(fullKey);
+  } else if (memoryMirror.size >= MAX_MEMORY_MIRROR_ENTRIES) {
+    const oldestKey = memoryMirror.keys().next().value;
+    if (oldestKey) memoryMirror.delete(oldestKey);
+  }
+  memoryMirror.set(fullKey, envelope);
+}
+
+function evictStaleCacheEntries(preserveFullKey: string): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const now = Date.now();
+    const expiredKeys: string[] = [];
+    const dynamicKeys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i += 1) {
+      const k = window.localStorage.key(i);
+      if (!k || !k.startsWith(CACHE_PREFIX) || k === preserveFullKey) continue;
+      const raw = window.localStorage.getItem(k);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as Partial<CacheEnvelope<unknown>>;
+        const t = typeof parsed?.t === 'number' ? parsed.t : 0;
+        const ttl = typeof parsed?.ttl === 'number' ? parsed.ttl : CACHE_TTL.DYNAMIC;
+        if (now - t >= ttl) {
+          expiredKeys.push(k);
+          continue;
+        }
+      } catch {
+        expiredKeys.push(k);
+        continue;
+      }
+      const shortKey = k.slice(CACHE_PREFIX.length);
+      if (
+        shortKey.startsWith('products:') ||
+        shortKey.startsWith('trending:') ||
+        shortKey.startsWith('product:') ||
+        shortKey.startsWith('may_you_like:')
+      ) {
+        dynamicKeys.push(k);
+      }
+    }
+    for (const k of expiredKeys) {
+      window.localStorage.removeItem(k);
+    }
+    if (expiredKeys.length === 0) {
+      for (const k of dynamicKeys.slice(0, 12)) {
+        window.localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export interface SwrReadResult<T> {
   data: T;
@@ -65,7 +122,7 @@ export function getCachedEntry<T>(key: string): SwrReadResult<T> | null {
       h: typeof parsed.h === 'string' ? parsed.h : stableHash(parsed.d),
       d: parsed.d,
     };
-    memoryMirror.set(fullKey, envelope as CacheEnvelope<unknown>);
+    setMemoryMirror(fullKey, envelope as CacheEnvelope<unknown>);
     return {
       data: envelope.d,
       hash: envelope.h,
@@ -95,13 +152,22 @@ export function setCachedData<T>(key: string, data: T, ttlMs: number): string {
     h: hash,
     d: data,
   };
-  memoryMirror.set(fullKey, envelope as CacheEnvelope<unknown>);
+  setMemoryMirror(fullKey, envelope as CacheEnvelope<unknown>);
 
   if (typeof window !== 'undefined') {
+    let serialized: string | null = null;
     try {
-      window.localStorage.setItem(fullKey, JSON.stringify(envelope));
+      serialized = JSON.stringify(envelope);
+      window.localStorage.setItem(fullKey, serialized);
     } catch {
-      // Ignore quota / private browsing errors
+      if (serialized) {
+        evictStaleCacheEntries(fullKey);
+        try {
+          window.localStorage.setItem(fullKey, serialized);
+        } catch {
+          // Ignore quota / private browsing errors
+        }
+      }
     }
   }
   return hash;

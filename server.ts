@@ -72,6 +72,15 @@ async function startServer() {
   const PORT = Number(process.env.PORT) || 3000;
   const isProd = process.env.NODE_ENV === 'production';
 
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
+
   app.use(
     compression({
       threshold: 512,
@@ -169,10 +178,25 @@ async function startServer() {
   const sitemapCache = new Map<string, { xml: string; expiresAt: number }>();
   const SITEMAP_TTL_MS = 5 * 60 * 1000;
 
+  const escapeXml = (s: string) =>
+    s
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&apos;');
+
   app.get('/sitemap.xml', async (req, res) => {
     try {
-      const protocol = req.headers['x-forwarded-proto'] || req.protocol || 'https';
-      const host = req.headers['x-forwarded-host'] || req.get('host') || 'mugiwarastore.dz';
+      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const protocol = rawProto === 'http' ? 'http' : 'https';
+      const rawHost = String(req.headers['x-forwarded-host'] || req.get('host') || 'mugiwarastore.dz')
+        .split(',')[0]
+        .trim();
+      const host = /^[a-zA-Z0-9.:-]+$/.test(rawHost) ? rawHost : 'mugiwarastore.dz';
       const baseUrl = `${protocol}://${host}`;
 
       const cached = sitemapCache.get(baseUrl);
@@ -214,7 +238,7 @@ async function startServer() {
 
       for (const page of staticPages) {
         xml += `  <url>\n`;
-        xml += `    <loc>${baseUrl}${page.url}</loc>\n`;
+        xml += `    <loc>${escapeXml(`${baseUrl}${page.url}`)}</loc>\n`;
         xml += `    <lastmod>${nowIso}</lastmod>\n`;
         xml += `    <changefreq>${page.changefreq}</changefreq>\n`;
         xml += `    <priority>${page.priority}</priority>\n`;
@@ -224,7 +248,7 @@ async function startServer() {
       for (const cat of categories) {
         if (!cat.slug) continue;
         xml += `  <url>\n`;
-        xml += `    <loc>${baseUrl}/category/${cat.slug}</loc>\n`;
+        xml += `    <loc>${escapeXml(`${baseUrl}/category/${encodeURIComponent(cat.slug)}`)}</loc>\n`;
         xml += `    <lastmod>${cat.updated_at ? cat.updated_at.split('T')[0] : nowIso}</lastmod>\n`;
         xml += `    <changefreq>weekly</changefreq>\n`;
         xml += `    <priority>0.8</priority>\n`;
@@ -234,7 +258,7 @@ async function startServer() {
       for (const prod of products) {
         if (!prod.id) continue;
         xml += `  <url>\n`;
-        xml += `    <loc>${baseUrl}/product/${prod.id}</loc>\n`;
+        xml += `    <loc>${escapeXml(`${baseUrl}/product/${encodeURIComponent(prod.id)}`)}</loc>\n`;
         xml += `    <lastmod>${prod.updated_at ? prod.updated_at.split('T')[0] : nowIso}</lastmod>\n`;
         xml += `    <changefreq>weekly</changefreq>\n`;
         xml += `    <priority>0.8</priority>\n`;
@@ -257,10 +281,34 @@ async function startServer() {
     }
   });
 
-  // Cached proxy for Supabase Storage public assets
-  const storageMemCache = new Map<string, { buf: Buffer; contentType: string; etag: string }>();
-  const MAX_STORAGE_CACHE_ENTRIES = 48;
-  const MAX_STORAGE_CACHE_BYTES = 512 * 1024;
+  // True-LRU cached proxy for Supabase Storage public assets with in-flight deduplication
+  type StorageCacheEntry = { buf: Buffer; contentType: string; etag: string };
+  const storageMemCache = new Map<string, StorageCacheEntry>();
+  const inFlightStorage = new Map<string, Promise<StorageCacheEntry | { status: number }>>();
+  const MAX_STORAGE_CACHE_ENTRIES = 128;
+  const MAX_STORAGE_ENTRY_BYTES = 1536 * 1024;
+  const MAX_STORAGE_TOTAL_BYTES = 48 * 1024 * 1024;
+  let storageTotalBytes = 0;
+
+  const setStorageCache = (key: string, entry: StorageCacheEntry) => {
+    const existing = storageMemCache.get(key);
+    if (existing) {
+      storageTotalBytes -= existing.buf.length;
+      storageMemCache.delete(key);
+    }
+    while (
+      storageMemCache.size >= MAX_STORAGE_CACHE_ENTRIES ||
+      storageTotalBytes + entry.buf.length > MAX_STORAGE_TOTAL_BYTES
+    ) {
+      const oldestKey = storageMemCache.keys().next().value;
+      if (!oldestKey) break;
+      const oldestEntry = storageMemCache.get(oldestKey);
+      if (oldestEntry) storageTotalBytes -= oldestEntry.buf.length;
+      storageMemCache.delete(oldestKey);
+    }
+    storageMemCache.set(key, entry);
+    storageTotalBytes += entry.buf.length;
+  };
 
   app.get('/sb-storage/*', async (req, res) => {
     try {
@@ -270,58 +318,74 @@ async function startServer() {
         return;
       }
 
-      const cached = storageMemCache.get(splat);
-      if (cached) {
-        res.setHeader('Content-Type', cached.contentType);
+      const sendEntry = (entry: StorageCacheEntry) => {
+        res.setHeader('Content-Type', entry.contentType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-        res.setHeader('ETag', cached.etag);
-        if (req.headers['if-none-match'] === cached.etag) {
+        res.setHeader('ETag', entry.etag);
+        if (req.headers['if-none-match'] === entry.etag) {
           res.status(304).end();
           return;
         }
-        res.send(cached.buf);
+        res.send(entry.buf);
+      };
+
+      const cached = storageMemCache.get(splat);
+      if (cached) {
+        // Touch entry for true LRU ordering
+        storageMemCache.delete(splat);
+        storageMemCache.set(splat, cached);
+        sendEntry(cached);
         return;
       }
 
-      const upstreamUrl = `${supabaseUrl}/storage/v1/object/public/${splat}`;
-      const upstreamRes = await fetch(upstreamUrl);
-      if (!upstreamRes.ok) {
-        res.status(upstreamRes.status).send('Upstream error');
+      let pending = inFlightStorage.get(splat);
+      if (!pending) {
+        pending = (async () => {
+          const upstreamUrl = `${supabaseUrl}/storage/v1/object/public/${splat}`;
+          const upstreamRes = await fetch(upstreamUrl, {
+            signal: AbortSignal.timeout(15_000),
+          });
+          if (!upstreamRes.ok) {
+            return { status: upstreamRes.status };
+          }
+
+          let contentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
+          const lowerSplat = splat.toLowerCase();
+          if (lowerSplat.endsWith('.ttf') && contentType.includes('octet-stream')) {
+            contentType = 'font/ttf';
+          } else if (lowerSplat.endsWith('.woff2') && contentType.includes('octet-stream')) {
+            contentType = 'font/woff2';
+          } else if (lowerSplat.endsWith('.webp') && contentType.includes('octet-stream')) {
+            contentType = 'image/webp';
+          }
+
+          const buf = Buffer.from(await upstreamRes.arrayBuffer());
+          const etag = `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
+          const entry: StorageCacheEntry = { buf, contentType, etag };
+
+          if (buf.length <= MAX_STORAGE_ENTRY_BYTES) {
+            setStorageCache(splat, entry);
+          }
+          return entry;
+        })().finally(() => {
+          inFlightStorage.delete(splat);
+        });
+        inFlightStorage.set(splat, pending);
+      }
+
+      const result = await pending;
+      if ('status' in result) {
+        res.status(result.status).send('Upstream error');
         return;
       }
-
-      let contentType = upstreamRes.headers.get('content-type') || 'application/octet-stream';
-      const lowerSplat = splat.toLowerCase();
-      if (lowerSplat.endsWith('.ttf') && contentType.includes('octet-stream')) {
-        contentType = 'font/ttf';
-      } else if (lowerSplat.endsWith('.woff2') && contentType.includes('octet-stream')) {
-        contentType = 'font/woff2';
-      } else if (lowerSplat.endsWith('.webp') && contentType.includes('octet-stream')) {
-        contentType = 'image/webp';
-      }
-
-      const buf = Buffer.from(await upstreamRes.arrayBuffer());
-      const etag = `"${crypto.createHash('md5').update(buf).digest('hex')}"`;
-
-      if (buf.length <= MAX_STORAGE_CACHE_BYTES) {
-        if (storageMemCache.size >= MAX_STORAGE_CACHE_ENTRIES) {
-          const oldestKey = storageMemCache.keys().next().value;
-          if (oldestKey) storageMemCache.delete(oldestKey);
-        }
-        storageMemCache.set(splat, { buf, contentType, etag });
-      }
-
-      res.setHeader('Content-Type', contentType);
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-      res.setHeader('ETag', etag);
-      if (req.headers['if-none-match'] === etag) {
-        res.status(304).end();
-        return;
-      }
-      res.send(buf);
+      sendEntry(result);
     } catch (err) {
-      console.error('Storage proxy error:', err);
-      res.status(502).send('Storage proxy error');
+      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      if (!isTimeout) {
+        console.error('Storage proxy error:', err);
+      }
+      res.status(isTimeout ? 504 : 502).send(isTimeout ? 'Upstream timeout' : 'Storage proxy error');
     }
   });
 
@@ -380,6 +444,7 @@ async function startServer() {
         method: req.method,
         headers: forwardHeaders,
         body: bodyBuffer ? new Uint8Array(bodyBuffer) : undefined,
+        signal: AbortSignal.timeout(15_000),
       });
 
       res.status(upstreamRes.status);
@@ -399,10 +464,13 @@ async function startServer() {
       const respBuf = Buffer.from(await upstreamRes.arrayBuffer());
       res.send(respBuf);
     } catch (err) {
-      console.error('Supabase proxy error:', err);
-      res.status(502).json({
-        code: 'proxy_error',
-        message: err instanceof Error ? err.message : 'Supabase proxy failed',
+      const isTimeout = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
+      if (!isTimeout) {
+        console.error('Supabase proxy error:', err);
+      }
+      res.status(isTimeout ? 504 : 502).json({
+        code: isTimeout ? 'proxy_timeout' : 'proxy_error',
+        message: isTimeout ? 'Upstream request timed out' : err instanceof Error ? err.message : 'Supabase proxy failed',
       });
     }
   });

@@ -10,7 +10,7 @@ import {
   removeCachedData,
   setCachedData,
 } from '../lib/cache';
-import { fetchEnabledWilayas } from './delivery';
+import { getCachedDeliveryRates } from './delivery';
 import {
   DEFAULT_PUZZLE_CONFIG,
   DEFAULT_STORE_SETTINGS,
@@ -57,9 +57,10 @@ export function getInitialStorefrontSnapshot(): {
       snapshot: {
         settings: cached.settings,
         sections: cached.sections.length > 0 ? cached.sections : DEMO_SECTIONS,
-        deliveryRates: Array.isArray(cached.deliveryRates)
-          ? cached.deliveryRates.filter((r) => r.enabled)
-          : [],
+        deliveryRates:
+          Array.isArray(cached.deliveryRates) && cached.deliveryRates.length > 0
+            ? cached.deliveryRates.filter((r) => r.enabled)
+            : getCachedDeliveryRates(),
         usingDemoFallback: Boolean(cached.usingDemoFallback),
         sectionsError: cached.sectionsError ?? null,
       },
@@ -70,7 +71,7 @@ export function getInitialStorefrontSnapshot(): {
     snapshot: {
       settings: DEFAULT_STORE_SETTINGS,
       sections: DEMO_SECTIONS,
-      deliveryRates: [],
+      deliveryRates: getCachedDeliveryRates(),
       usingDemoFallback: true,
     },
     fromCache: false,
@@ -454,10 +455,9 @@ export async function fetchStorefrontSnapshot(signal?: AbortSignal): Promise<Sto
           };
         };
 
-        const [settingsRes, sectionsRes, deliveryRes] = await Promise.all([
+        const [settingsRes, sectionsRes] = await Promise.all([
           loadSettings(),
           loadSections(),
-          fetchEnabledWilayas(internalSignal),
         ]);
 
         const cachedSnapshot = getCachedData<StorefrontSnapshot>(SNAPSHOT_CACHE_KEY);
@@ -465,7 +465,6 @@ export async function fetchStorefrontSnapshot(signal?: AbortSignal): Promise<Sto
         const queryResults = [
           ['settings', settingsRes.error],
           ['sections', sectionsRes.error],
-          ['delivery_rates', deliveryRes.error],
         ] as const;
 
         for (const [tbl, qErr] of queryResults) {
@@ -482,9 +481,10 @@ export async function fetchStorefrontSnapshot(signal?: AbortSignal): Promise<Sto
 
         const settingsRows = settingsRes.data || [];
         const sections = (sectionsRes.data as SectionItem[]) || [];
+        const cachedRates = getCachedDeliveryRates();
         const deliveryRates =
-          deliveryRes.rates.length > 0
-            ? deliveryRes.rates.filter((r) => r.enabled)
+          cachedRates.length > 0
+            ? cachedRates
             : (cachedSnapshot?.deliveryRates || []).filter((r) => r.enabled);
 
         const isSectionsNetworkErr = isNetworkError(sectionsRes.error);
@@ -585,7 +585,7 @@ export function subscribeToStorefrontChanges(onUpdate: () => void): () => void {
     } catch {
       // ignore realtime setup failures in constrained environments
     }
-  }, 1500);
+  }, 4500);
 
   return () => {
     cancelled = true;

@@ -53,6 +53,7 @@ export default function PromoStrip({ section }: PromoStripProps) {
   useEffect(() => {
     if (activePromoMessages.length <= 1) return;
     const id = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       setPromoIdx((prev) => (prev + 1) % activePromoMessages.length);
     }, 5000);
     return () => window.clearInterval(id);
@@ -68,7 +69,7 @@ export default function PromoStrip({ section }: PromoStripProps) {
     <div className="mt-3.5">
       <Link
         to={currentPromo.link || settings.promo_strip?.link || '/sections'}
-        className="mgw-shine-sweep block w-full rounded-full px-4 py-1.5 text-center font-arabic text-xs sm:text-sm text-white backdrop-blur-xs hover:brightness-105 active:scale-[0.99] transition"
+        className="mgw-liquid-glass mgw-shine-sweep block w-full rounded-full px-4 py-1.5 text-center font-arabic text-xs sm:text-sm text-white hover:brightness-105 active:scale-[0.99] transition"
         style={
           {
             backgroundColor: 'rgba(0, 110, 160, 0.35)',

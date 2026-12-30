@@ -37,7 +37,9 @@ export function prefetchImageUrl(url?: string | null): void {
 
 export function prefetchRouteChunk(path: string): void {
   if (!path) return;
-  if (path.startsWith('/product/')) {
+  if (path === '/mugs' || path === '/section/mugs') {
+    void import('../pages/HomePage');
+  } else if (path.startsWith('/product/')) {
     void import('../pages/ProductDetailPage');
   } else if (path === '/custom-order') {
     void import('../pages/CustomOrderPage');
@@ -45,7 +47,12 @@ export function prefetchRouteChunk(path: string): void {
     void import('../pages/About');
   } else if (path === '/contact') {
     void import('../pages/Contact');
-  } else if (path === '/puzzle' || path.startsWith('/category/') || path === '/section/poster') {
+  } else if (
+    path === '/puzzle' ||
+    path.startsWith('/category/') ||
+    path === '/section/poster' ||
+    path === '/section/frame'
+  ) {
     void import('../pages/CategoryPage');
     if (path === '/puzzle') {
       void import('../components/puzzle/CropModal');
@@ -66,18 +73,26 @@ export function prefetchRoute(path: string): void {
       fetchSectionHeroSlides('mugs').catch(() => {}),
       fetchSectionCategories('mugs').catch(() => {}),
       fetchSectionProductTypes('mugs').catch(() => {}),
-      getTrendingProducts({ section: 'mugs', limit: 15 }).catch(() => {}),
+      fetchSectionProducts({ section: 'mugs' }).catch(() => {}),
+      getTrendingProducts({ section: 'mugs', limit: 8 }).catch(() => {}),
     ]);
     return;
   }
 
-  if (path === '/section/poster' || path === '/puzzle' || path === '/section/puzzle') {
-    const sec: SectionKey = path === '/section/poster' ? 'poster' : 'puzzle';
+  if (
+    path === '/section/poster' ||
+    path === '/section/frame' ||
+    path === '/puzzle' ||
+    path === '/section/puzzle'
+  ) {
+    const sec: SectionKey =
+      path === '/section/poster' || path === '/section/frame' ? 'poster' : 'puzzle';
     void Promise.all([
       fetchSectionHeroSlides(sec).catch(() => {}),
       fetchSectionCategories(sec).catch(() => {}),
       fetchSectionProductTypes(sec).catch(() => {}),
       fetchSectionProducts({ section: sec }).catch(() => {}),
+      getTrendingProducts({ section: sec, limit: 8 }).catch(() => {}),
     ]);
     return;
   }

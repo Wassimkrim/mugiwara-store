@@ -149,6 +149,7 @@ export default function HomePage() {
     const controller = new AbortController();
     void loadSectionData(controller.signal);
     const intervalId = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       void loadSectionData();
     }, 300_000);
     const unsubscribe = subscribeToSectionChanges({
@@ -301,7 +302,7 @@ export default function HomePage() {
           </h2>
 
           <div
-            className={`w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-1.5 sm:px-5 sm:py-2 backdrop-blur-sm min-h-[82px] sm:min-h-[108px] ${
+            className={`mgw-liquid-glass w-full rounded-[22px] sm:rounded-[28px] px-2.5 py-1.5 sm:px-5 sm:py-2 min-h-[82px] sm:min-h-[108px] ${
               pendingCategory ? 'pointer-events-none' : ''
             }`}
             style={{ backgroundColor: 'var(--color-pill-dark)' }}

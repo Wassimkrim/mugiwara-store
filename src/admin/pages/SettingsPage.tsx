@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Database, Download, MessageCircle, Save, Send, Settings as SettingsIcon } from 'lucide-react';
 import ImageUploader from '../components/ImageUploader';
 import { useAdminToast } from '../components/Toast';
+import AdminConfirmBar from '../components/AdminConfirmBar';
 import { saveSettingsMap, seedDemoDataToSupabase } from '../../services/adminService';
 import {
   fetchTelegramStatus,
@@ -150,8 +151,31 @@ export default function SettingsPage({
     }
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const savedBaseline = useMemo<StoreSettings>(
+    () => ({
+      ...settings,
+      hide_products_without_image: settings.hide_products_without_image !== false,
+      telegram_notifications_enabled: settings.telegram_notifications_enabled !== false,
+      whatsapp_order: {
+        enabled: settings.whatsapp_order?.enabled !== false,
+        auto_open:
+          settings.whatsapp_order?.auto_open ?? DEFAULT_WHATSAPP_ORDER_SETTINGS.auto_open,
+        title: settings.whatsapp_order?.title?.trim() || DEFAULT_WHATSAPP_ORDER_SETTINGS.title,
+      },
+    }),
+    [settings]
+  );
+
+  const isDirty = JSON.stringify(form) !== JSON.stringify(savedBaseline);
+
+  const handleRevert = () => {
+    setForm(savedBaseline);
+    setWaError(null);
+    showToast('info', 'تم التراجع عن تعديلات الإعدادات');
+  };
+
+  const handleSave = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     if (waCleanTrimmed && !isValidInternationalWhatsapp(waCleanTrimmed)) {
       const msg = 'رقم الواتساب يجب أن يكون بصيغة دولية أرقام فقط بدون + (مثال: 213771288461)';
       setWaError(msg);
@@ -585,6 +609,16 @@ export default function SettingsPage({
           </button>
         </div>
       </div>
+
+      <AdminConfirmBar
+        visible={isDirty}
+        saving={saving}
+        message="تم تعديل الإعدادات العامة — تأكيد أم رجوع؟"
+        confirmLabel="تأكيد التعديل"
+        cancelLabel="رجوع"
+        onConfirm={() => void handleSave()}
+        onCancel={handleRevert}
+      />
     </form>
   );
 }

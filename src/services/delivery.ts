@@ -21,6 +21,10 @@ function normalizeRateRow(r: Record<string, unknown>): DeliveryRate {
   };
 }
 
+export function getCachedDeliveryRates(): DeliveryRate[] {
+  return (getCachedData<DeliveryRate[]>(DELIVERY_CACHE_KEY) || []).filter((r) => r.enabled);
+}
+
 export async function fetchEnabledWilayas(signal?: AbortSignal): Promise<{
   rates: DeliveryRate[];
   error: { message: string; code?: string } | null;

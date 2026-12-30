@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import { AdminToastProvider, useAdminToast } from './components/Toast';
+import { AdminConfirmProvider } from './components/AdminConfirmDialog';
 import ErrorBoundary from './components/ErrorBoundary';
 import { useStore } from '../context/StoreContext';
 import {
@@ -655,7 +656,9 @@ function AdminShellInner() {
 export default function AdminLayout() {
   return (
     <AdminToastProvider>
-      <AdminShellInner />
+      <AdminConfirmProvider>
+        <AdminShellInner />
+      </AdminConfirmProvider>
     </AdminToastProvider>
   );
 }

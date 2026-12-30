@@ -103,6 +103,7 @@ export default function HeroBanner({ section }: HeroBannerProps) {
   useEffect(() => {
     if (activeHeroSlides.length <= 1) return;
     const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
       setSlideIdx((prev) => (prev + 1) % activeHeroSlides.length);
     }, heroIntervalMs);
     return () => window.clearInterval(timer);

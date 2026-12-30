@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Percent, Save, Truck, XCircle } from 'lucide-react';
 import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import {
   applyBulkDiscountRpc,
   clearBulkDiscountRpc,
@@ -30,6 +31,7 @@ export default function DiscountsPage({
   onRefresh,
 }: DiscountsPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [activeSection, setActiveSection] = useState<ProductSection>('mugs');
   const [targetMode, setTargetMode] = useState<'section' | 'category' | 'selected'>('section');
   const [categoryId, setCategoryId] = useState('');
@@ -83,6 +85,11 @@ export default function DiscountsPage({
       showToast('error', 'يرجى إدخال نسبة بين 1% و 94%');
       return;
     }
+    const ok = await confirmChange({
+      title: 'تأكيد تطبيق التخفيض',
+      message: `هل تريد تطبيق تخفيض ${percent}% على المنتجات المحددة؟`,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const count = await applyBulkDiscountRpc({
@@ -101,6 +108,12 @@ export default function DiscountsPage({
   };
 
   const handleClearBulk = async () => {
+    const ok = await confirmChange({
+      title: 'تأكيد إزالة التخفيضات',
+      message: 'هل تريد إزالة التخفيض عن المنتجات المحددة؟',
+      danger: true,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const count = await clearBulkDiscountRpc({
@@ -118,6 +131,11 @@ export default function DiscountsPage({
   };
 
   const handleSaveFreeDelivery = async () => {
+    const ok = await confirmChange({
+      title: 'تأكيد حد التوصيل المجاني',
+      message: `هل تريد حفظ حد التوصيل المجاني (${Math.max(0, Number(freeAmount) || 0)} ${currency})؟`,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await saveSettingKey('free_delivery_threshold', {

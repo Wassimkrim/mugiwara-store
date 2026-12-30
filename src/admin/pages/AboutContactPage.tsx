@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Phone, Save } from 'lucide-react';
 import ImageUploader from '../components/ImageUploader';
 import { useAdminToast } from '../components/Toast';
+import AdminConfirmBar from '../components/AdminConfirmBar';
 import { saveSettingsMap } from '../../services/adminService';
 import type { StoreSettings } from '../../types/store';
 
@@ -28,8 +29,30 @@ export default function AboutContactPage({ settings, onRefresh }: AboutContactPa
   });
   const [saving, setSaving] = useState(false);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const buildBaseline = () => ({
+    about_title: settings.about_title,
+    about_title_ar: settings.about_title_ar,
+    about_text: settings.about_text,
+    about_text_ar: settings.about_text_ar,
+    about_image: settings.about_image,
+    phone: settings.phone,
+    whatsapp: settings.whatsapp,
+    facebook: settings.facebook,
+    instagram: settings.instagram,
+    tiktok: settings.tiktok,
+    address: settings.address,
+    working_hours: settings.working_hours,
+  });
+
+  const isDirty = JSON.stringify(form) !== JSON.stringify(buildBaseline());
+
+  const handleRevert = () => {
+    setForm(buildBaseline());
+    showToast('info', 'تم التراجع عن التعديلات');
+  };
+
+  const handleSave = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     setSaving(true);
     try {
       await saveSettingsMap({ ...settings, ...form });
@@ -121,6 +144,16 @@ export default function AboutContactPage({ settings, onRefresh }: AboutContactPa
           <input type="text" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className="w-full rounded-xl border border-slate-200 px-3 py-2 font-arabic text-sm" />
         </div>
       </div>
+
+      <AdminConfirmBar
+        visible={isDirty}
+        saving={saving}
+        message="تم تعديل بيانات من نحن أو التواصل — تأكيد أم رجوع؟"
+        confirmLabel="تأكيد التعديل"
+        cancelLabel="رجوع"
+        onConfirm={() => void handleSave()}
+        onCancel={handleRevert}
+      />
     </form>
   );
 }

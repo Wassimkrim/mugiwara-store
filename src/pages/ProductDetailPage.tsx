@@ -5,6 +5,7 @@ import { X, ZoomIn } from 'lucide-react';
 import PageShell from '../components/PageShell';
 import ProductCard, { computeDiscountPercent } from '../components/ProductCard';
 import ProductVariantSelectors from '../components/ProductVariantSelectors';
+import CompactDesignUpload, { type AttachedDesignItem } from '../components/CompactDesignUpload';
 import HexImage from '../components/puzzle/HexImage';
 import BottomSectionCards from '../components/BottomSectionCards';
 import BottomFooterBar from '../components/BottomFooterBar';
@@ -111,6 +112,7 @@ export default function ProductDetailPage() {
   const [zoomOpen, setZoomOpen] = useState(false);
   const [relatedLimit, setRelatedLimit] = useState(10);
   const [touchStartX, setTouchStartX] = useState<number | null>(null);
+  const [designImages, setDesignImages] = useState<AttachedDesignItem[]>([]);
 
   const lastInitProductIdRef = React.useRef<string | null>(null);
   const userSelectedTypeRef = React.useRef(false);
@@ -243,6 +245,7 @@ export default function ProductDetailPage() {
       });
       setLoadingProduct(!snap.hasWarmCache);
       setRelatedLimit(10);
+      setDesignImages([]);
     }
     void loadProductData(controller.signal);
     return () => {
@@ -506,7 +509,11 @@ export default function ProductDetailPage() {
   const activeImage = galleryImages[safeImgIdx] || galleryImages[0] || productImages[0] || '';
   const optimizedActiveImage = optimizeStorageUrl(activeImage, { width: 900, quality: 80 });
   const hasAvailableSizeIfNeeded = !showSizesRow || Boolean(selectedSizeOption);
-  const canOrder = product.in_stock && hasAvailableSizeIfNeeded;
+  const isUploadingDesign = designImages.some((d) => d.uploading);
+  const attachedDesignPaths = designImages
+    .filter((d) => d.path && !d.uploading && !d.error)
+    .map((d) => d.path);
+  const canOrder = product.in_stock && hasAvailableSizeIfNeeded && !isUploadingDesign;
 
   const selectedTypePayload = selectedTypeOption
     ? {
@@ -755,15 +762,18 @@ export default function ProductDetailPage() {
                 undefined,
                 selectedTypePayload,
                 selectedSizePayload,
-                activeImage || undefined
+                activeImage || undefined,
+                attachedDesignPaths.length > 0 ? attachedDesignPaths : undefined
               )
             }
             className="w-full min-h-[54px] rounded-[16px] py-3 font-arabic text-2xl text-white shadow-md hover:brightness-105 active:scale-[0.98] disabled:opacity-50 transition-all cursor-pointer btn-order-glow"
             style={{ backgroundColor: 'var(--color-red-accent)' }}
           >
-            {canOrder
-              ? settings.interface_texts?.order_now_btn || 'اطلب من هنا'
-              : 'نفذت الكمية'}
+            {isUploadingDesign
+              ? 'جاري رفع الصورة...'
+              : product.in_stock && hasAvailableSizeIfNeeded
+                ? settings.interface_texts?.order_now_btn || 'اطلب من هنا'
+                : 'نفذت الكمية'}
           </button>
 
           {/* Two side-by-side buttons: GRAY "اضف الى السلة" & GREEN "للطلبات الخاصة" */}
@@ -780,7 +790,8 @@ export default function ProductDetailPage() {
                   undefined,
                   selectedTypePayload,
                   selectedSizePayload,
-                  activeImage || undefined
+                  activeImage || undefined,
+                  attachedDesignPaths.length > 0 ? attachedDesignPaths : undefined
                 )
               }
               className="min-h-[46px] rounded-[14px] px-3 py-2.5 font-arabic text-sm sm:text-base text-white shadow-sm hover:brightness-95 active:scale-95 disabled:opacity-50 transition-all cursor-pointer"
@@ -797,6 +808,12 @@ export default function ProductDetailPage() {
               {settings.green_button?.text || 'للطلبات الخاصة'}
             </Link>
           </div>
+
+          {/* Compact Image Attachment (collapsible, minimal height) */}
+          <CompactDesignUpload
+            items={designImages}
+            onChange={setDesignImages}
+          />
 
           {/* Product Description / Details */}
           <div

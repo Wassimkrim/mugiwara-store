@@ -3,6 +3,7 @@ import { Dices, Edit3, Plus, Tag, Trash2 } from 'lucide-react';
 import ConfirmDialog from '../components/ConfirmDialog';
 import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import { deleteCoupon, upsertCoupon } from '../../services/adminService';
 import type { Coupon, CouponType, Order, StoreSettings } from '../../types/store';
 
@@ -31,6 +32,7 @@ export default function CouponsPage({
   onRefresh,
 }: CouponsPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [form, setForm] = useState<Partial<Coupon>>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Coupon | null>(null);
@@ -61,6 +63,13 @@ export default function CouponsPage({
       showToast('error', 'يرجى إدخال كود الخصم');
       return;
     }
+    const ok = await confirmChange({
+      title: form.id ? 'تأكيد تعديل الكوبون' : 'تأكيد إضافة كوبون',
+      message: form.id
+        ? `هل تريد حفظ التعديلات على الكوبون "${cleanCode}"؟`
+        : `هل تريد إضافة الكوبون "${cleanCode}"؟`,
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       await upsertCoupon({

@@ -3,6 +3,7 @@ import { Hexagon, Save } from 'lucide-react';
 import NumberInput from '../components/NumberInput';
 import { PuzzleTiersEditor } from '../components/PuzzleAdminEditors';
 import { useAdminToast } from '../components/Toast';
+import AdminConfirmBar from '../components/AdminConfirmBar';
 import { DEFAULT_PUZZLE_CONFIG } from '../../data/demoData';
 import { savePuzzleConfig } from '../../services/adminService';
 import type { PuzzleConfig, PuzzleTier, StoreSettings } from '../../types/store';
@@ -54,8 +55,23 @@ export default function PuzzleAdminPage({ settings, onRefresh }: PuzzleAdminPage
     });
   };
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const savedBaseline = useMemo(
+    () => structuredClone(settings.puzzle_config || DEFAULT_PUZZLE_CONFIG),
+    [settings.puzzle_config]
+  );
+  const isDirty =
+    JSON.stringify(config) !== JSON.stringify(savedBaseline) ||
+    rowsText !== savedBaseline.rows.join(', ');
+
+  const handleRevert = () => {
+    const next = structuredClone(settings.puzzle_config || DEFAULT_PUZZLE_CONFIG);
+    setConfig(next);
+    setRowsText(next.rows.join(', '));
+    showToast('info', 'تم التراجع عن تعديلات الإطارات السداسية');
+  };
+
+  const handleSave = async (e?: React.FormEvent) => {
+    e?.preventDefault();
     const hexPrice = Number(config.price);
     if (!Number.isFinite(hexPrice) || hexPrice <= 0) {
       showToast('error', 'يرجى إدخال سعر السداسي الواحد (أكبر من 0)');
@@ -189,6 +205,16 @@ export default function PuzzleAdminPage({ settings, onRefresh }: PuzzleAdminPage
           </p>
         </div>
       </div>
+
+      <AdminConfirmBar
+        visible={isDirty}
+        saving={saving}
+        message="تم تعديل إعدادات الإطارات السداسية — تأكيد أم رجوع؟"
+        confirmLabel="تأكيد التعديل"
+        cancelLabel="رجوع"
+        onConfirm={() => void handleSave()}
+        onCancel={handleRevert}
+      />
     </form>
   );
 }

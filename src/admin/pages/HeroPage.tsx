@@ -6,6 +6,7 @@ import ImageUploader from '../components/ImageUploader';
 import NumberInput from '../components/NumberInput';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import {
   deleteHeroSlide,
   saveSettingKey,
@@ -62,6 +63,7 @@ export default function HeroPage({
   fixedSection,
 }: HeroPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [searchParams, setSearchParams] = useSearchParams();
   const paramSection = searchParams.get('section');
   const [tabSection, setTabSection] = useState<SectionKey>(() =>
@@ -173,6 +175,13 @@ export default function HeroPage({
       showToast('error', 'يرجى رفع أو اختيار صورة للهيرو');
       return;
     }
+    const ok = await confirmChange({
+      title: form.id ? 'تأكيد تعديل الشريحة' : 'تأكيد إضافة شريحة',
+      message: form.id
+        ? 'هل تريد حفظ التعديلات على هذه الشريحة؟'
+        : 'هل تريد إضافة هذه الشريحة إلى سلايدر الهيرو؟',
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       await upsertHeroSlide({
@@ -194,6 +203,11 @@ export default function HeroPage({
   };
 
   const handleSaveHeroSettings = async () => {
+    const ok = await confirmChange({
+      title: 'تأكيد حفظ إعدادات الهيرو',
+      message: 'هل تريد تطبيق الإعدادات الجديدة على الهيرو لهذا القسم؟',
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       const cleanInterval = Math.max(2, Number(intervalSec) || 5);
@@ -227,6 +241,13 @@ export default function HeroPage({
   };
 
   const handleToggleSlideActive = async (slide: HeroSlide) => {
+    const ok = await confirmChange({
+      title: slide.active ? 'تأكيد إخفاء الشريحة' : 'تأكيد تفعيل الشريحة',
+      message: slide.active
+        ? 'هل تريد إخفاء هذه الشريحة من المتجر؟'
+        : 'هل تريد إظهار هذه الشريحة في المتجر؟',
+    });
+    if (!ok) return;
     try {
       await upsertHeroSlide({
         id: slide.id,
@@ -242,6 +263,11 @@ export default function HeroPage({
   };
 
   const handleReorder = async (next: HeroSlide[]) => {
+    const ok = await confirmChange({
+      title: 'تأكيد تغيير الترتيب',
+      message: 'هل تريد حفظ الترتيب الجديد لشرائح الهيرو؟',
+    });
+    if (!ok) return;
     try {
       await Promise.all(
         next.map((s, idx) =>

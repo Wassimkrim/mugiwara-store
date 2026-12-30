@@ -34,10 +34,17 @@ export default function SectionsPage() {
     <PageShell centerLogo={true}>
       {sectionsError && (
         <div
-          dir="ltr"
-          className="mt-2 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-latin"
+          dir="rtl"
+          className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-white/95 border border-red-200 px-4 py-2.5 text-sm text-[#1B5870] shadow-xs"
         >
-          Supabase sections error ({sectionsError})
+          <span className="font-arabic">تعذر تحميل الأقسام مؤقتاً، يرجى المحاولة مجدداً.</span>
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded-full bg-[#00AEEF] px-3.5 py-1 font-arabic text-xs text-white cursor-pointer"
+          >
+            إعادة التحميل
+          </button>
         </div>
       )}
       <div className="mt-2 lg:mt-4 mx-auto w-full lg:max-w-[1080px]">

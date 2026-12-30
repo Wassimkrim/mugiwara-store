@@ -6,6 +6,7 @@ import {
   updateOrderAdmin,
 } from '../../services/adminService';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import OrderDetailDrawer from '../components/OrderDetailDrawer';
 import {
   getOrderCustomImageCount,
@@ -56,6 +57,7 @@ export default function OrdersPage({
   onRefresh,
 }: OrdersPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [search, setSearch] = useState('');
   const [statusF, setStatusF] = useState<'all' | OrderStatus>('all');
   const [wilayaF, setWilayaF] = useState('all');
@@ -158,6 +160,15 @@ export default function OrdersPage({
   };
 
   const handleRowStatusChange = async (order: Order, nextStatus: OrderStatus) => {
+    const ok = await confirmChange({
+      title: nextStatus === 'confirmed' ? 'تأكيد الطلب وحذفه' : 'تأكيد تغيير حالة الطلب',
+      message:
+        nextStatus === 'confirmed'
+          ? `تغيير الطلب ${order.order_number} إلى "مؤكد" سيؤدي إلى حذفه تلقائياً، هل أنت متأكد؟`
+          : `هل تريد تغيير حالة الطلب ${order.order_number} إلى "${ORDER_STATUS_AR[nextStatus]}"؟`,
+      danger: nextStatus === 'confirmed' || nextStatus === 'cancelled',
+    });
+    if (!ok) return;
     setBusyOrderId(order.id);
     try {
       if (nextStatus === 'confirmed') {

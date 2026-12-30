@@ -4,6 +4,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import ImageUploader from '../components/ImageUploader';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import { deleteSection, upsertSection } from '../../services/adminService';
 import type { SectionItem } from '../../types/store';
 
@@ -14,6 +15,7 @@ interface SectionsPageProps {
 
 export default function SectionsPage({ sections, onRefresh }: SectionsPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [form, setForm] = useState<Partial<SectionItem>>({
     title_en: '',
     title_ar: '',
@@ -28,6 +30,13 @@ export default function SectionsPage({ sections, onRefresh }: SectionsPageProps)
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.title_en?.trim()) return;
+    const ok = await confirmChange({
+      title: form.id ? 'تأكيد تعديل القسم' : 'تأكيد إضافة قسم',
+      message: form.id
+        ? `هل تريد حفظ التعديلات على "${form.title_en.trim()}"؟`
+        : `هل تريد إضافة القسم "${form.title_en.trim()}"؟`,
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       const slug =
@@ -50,6 +59,11 @@ export default function SectionsPage({ sections, onRefresh }: SectionsPageProps)
   };
 
   const handleReorder = async (next: SectionItem[]) => {
+    const ok = await confirmChange({
+      title: 'تأكيد تغيير الترتيب',
+      message: 'هل تريد حفظ الترتيب الجديد لبطاقات الأقسام؟',
+    });
+    if (!ok) return;
     try {
       await Promise.all(next.map((s, idx) => upsertSection({ id: s.id, sort_order: idx + 1 })));
       await onRefresh();

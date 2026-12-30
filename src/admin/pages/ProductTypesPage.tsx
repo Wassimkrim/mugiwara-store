@@ -4,6 +4,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import ImageUploader from '../components/ImageUploader';
 import SortableList from '../components/SortableList';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import { deleteProductType, upsertProductType } from '../../services/adminService';
 import type { ProductSection, ProductType } from '../../types/store';
 
@@ -17,6 +18,7 @@ export default function ProductTypesPage({
   onRefresh,
 }: ProductTypesPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [activeSection, setActiveSection] = useState<ProductSection>('mugs');
   const [form, setForm] = useState<Partial<ProductType>>({
     name: '',
@@ -44,6 +46,13 @@ export default function ProductTypesPage({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name?.trim()) return;
+    const ok = await confirmChange({
+      title: form.id ? 'تأكيد تعديل النوع' : 'تأكيد إضافة نوع',
+      message: form.id
+        ? `هل تريد حفظ التعديلات على "${form.name.trim()}"؟`
+        : `هل تريد إضافة النوع الجديد "${form.name.trim()}"؟`,
+    });
+    if (!ok) return;
     const targetSection: ProductSection =
       form.section === 'poster' || form.section === 'puzzle' || form.section === 'mugs'
         ? form.section
@@ -67,6 +76,11 @@ export default function ProductTypesPage({
   };
 
   const handleReorder = async (next: ProductType[]) => {
+    const ok = await confirmChange({
+      title: 'تأكيد تغيير الترتيب',
+      message: 'هل تريد حفظ الترتيب الجديد لأنواع المنتجات؟',
+    });
+    if (!ok) return;
     try {
       await Promise.all(next.map((t, idx) => upsertProductType({ id: t.id, sort_order: idx + 1 })));
       await onRefresh();

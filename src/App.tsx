@@ -8,11 +8,15 @@ import { useDelayedFlag } from './lib/useDelayedFlag';
 import SplashLogo from './components/SplashLogo';
 import PageShell from './components/PageShell';
 import { PageTransition } from './components/motion';
+import StoreErrorBoundary, {
+  attemptChunkReloadOnce,
+  clearChunkReloadFlag,
+} from './components/StoreErrorBoundary';
 import SectionsPage from './pages/SectionsPage';
-import HomePage from './pages/HomePage';
 
 const loadMotionFeatures = () => import('./lib/motionFeatures').then((m) => m.default);
 
+const HomePage = lazy(() => import('./pages/HomePage'));
 const CategoryPage = lazy(() => import('./pages/CategoryPage'));
 const ProductDetailPage = lazy(() => import('./pages/ProductDetailPage'));
 const CustomOrderPage = lazy(() => import('./pages/CustomOrderPage'));
@@ -186,16 +190,33 @@ function StorefrontRoutes() {
 }
 
 export default function App() {
+  useEffect(() => {
+    const onPreloadError = (event: Event) => {
+      event.preventDefault();
+      attemptChunkReloadOnce();
+    };
+    window.addEventListener('vite:preloadError', onPreloadError);
+    const clearTimer = window.setTimeout(() => {
+      clearChunkReloadFlag();
+    }, 5000);
+    return () => {
+      window.removeEventListener('vite:preloadError', onPreloadError);
+      window.clearTimeout(clearTimer);
+    };
+  }, []);
+
   return (
     <LazyMotion features={loadMotionFeatures}>
       <MotionConfig reducedMotion="never">
-        <StoreProvider>
-          <CartProvider>
-            <BrowserRouter>
-              <StorefrontRoutes />
-            </BrowserRouter>
-          </CartProvider>
-        </StoreProvider>
+        <StoreErrorBoundary>
+          <StoreProvider>
+            <CartProvider>
+              <BrowserRouter>
+                <StorefrontRoutes />
+              </BrowserRouter>
+            </CartProvider>
+          </StoreProvider>
+        </StoreErrorBoundary>
       </MotionConfig>
     </LazyMotion>
   );

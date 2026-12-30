@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import { updateDeliveryRate } from '../../services/adminService';
 import type { DeliveryRate, ZrOffice } from '../../types/store';
 
@@ -25,6 +26,7 @@ const PLATEAU_CODES = new Set([4, 5, 12, 14, 17, 19, 20, 26, 28, 34, 38, 40, 41,
 
 export default function DeliveryPage({ rates, offices, onRefresh }: DeliveryPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const navigate = useNavigate();
   const csvRef = useRef<HTMLInputElement | null>(null);
 
@@ -91,6 +93,11 @@ export default function DeliveryPage({ rates, offices, onRefresh }: DeliveryPage
 
   const applyUniform = async () => {
     if (selected.length === 0) return;
+    const ok = await confirmChange({
+      title: 'تأكيد تطبيق أسعار التوصيل',
+      message: `هل تريد تطبيق الأسعار الجديدة على ${selected.length} ولاية؟`,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       const targets = rates.filter((r) => selected.includes(r.wilaya_code));

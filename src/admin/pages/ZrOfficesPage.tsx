@@ -17,6 +17,7 @@ import {
 import ConfirmDialog from '../components/ConfirmDialog';
 import NumberInput from '../components/NumberInput';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import { fetchCommunesByWilaya, type CommuneItem } from '../../services/communes';
 import {
   bulkInsertZrOffices,
@@ -90,6 +91,7 @@ export default function ZrOfficesPage({
   onRefresh,
 }: ZrOfficesPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const csvInputRef = useRef<HTMLInputElement | null>(null);
 
   const [search, setSearch] = useState('');
@@ -258,6 +260,13 @@ export default function ZrOfficesPage({
       showToast('error', 'يرجى إدخال اسم المكتب والبلدية');
       return;
     }
+    const ok = await confirmChange({
+      title: editingOffice ? 'تأكيد تعديل المكتب' : 'تأكيد إضافة مكتب',
+      message: editingOffice
+        ? `هل تريد حفظ التعديلات على مكتب "${formName.trim()}"؟`
+        : `هل تريد إضافة المكتب الجديد "${formName.trim()}"؟`,
+    });
+    if (!ok) return;
     setSavingForm(true);
     try {
       await upsertZrOffice({
@@ -289,6 +298,14 @@ export default function ZrOfficesPage({
     office: ZrOffice,
     field: 'active' | 'pickup'
   ) => {
+    const ok = await confirmChange({
+      title: 'تأكيد تعديل حالة المكتب',
+      message:
+        field === 'active'
+          ? `هل تريد ${office.active ? 'تعطيل' : 'تفعيل'} مكتب "${office.name}"؟`
+          : `هل تريد ${office.pickup ? 'تعطيل' : 'تفعيل'} الاستلام من مكتب "${office.name}"؟`,
+    });
+    if (!ok) return;
     setBusy(true);
     try {
       await upsertZrOffice({

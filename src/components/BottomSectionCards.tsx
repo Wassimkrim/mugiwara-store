@@ -103,7 +103,8 @@ export default function BottomSectionCards({
         const imgSrc = sec.image_url
           ? optimizeStorageUrl(sec.image_url, { width: 800, quality: 78 })
           : '';
-        const shouldAnimateEntrance = !prefersReducedMotion && idx < 6;
+        const shouldAnimateEntrance =
+          !prefersReducedMotion && idx < 6 && !(homeGrid && idx < 2);
 
         return (
           <m.div
@@ -117,7 +118,7 @@ export default function BottomSectionCards({
             viewport={{ once: true, amount: 'some' }}
             transition={{
               duration: 0.28,
-              delay: idx * 0.05,
+              delay: homeGrid ? Math.max(0, idx - 2) * 0.05 : idx * 0.05,
               ease: [0.22, 1, 0.36, 1],
             }}
             className="transition-transform duration-200 hover:-translate-y-1 active:scale-[0.97]"

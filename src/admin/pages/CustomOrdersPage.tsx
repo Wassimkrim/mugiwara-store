@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Image as ImageIcon, Search, Sparkles, Trash2 } from 'lucide-react';
 import OrderDetailDrawer from '../components/OrderDetailDrawer';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import {
   deleteOrderAdmin,
   deleteOrdersAdmin,
@@ -59,6 +60,7 @@ export default function CustomOrdersPage({
   onRefresh,
 }: CustomOrdersPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [search, setSearch] = useState('');
   const [thumbMap, setThumbMap] = useState<Record<string, string>>({});
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
@@ -136,6 +138,15 @@ export default function CustomOrdersPage({
   };
 
   const handleRowStatusChange = async (order: Order, nextStatus: OrderStatus) => {
+    const ok = await confirmChange({
+      title: nextStatus === 'confirmed' ? 'تأكيد الطلب وحذفه' : 'تأكيد تغيير حالة الطلب',
+      message:
+        nextStatus === 'confirmed'
+          ? `تغيير الطلب ${order.order_number} إلى "مؤكد" سيؤدي إلى حذفه تلقائياً، هل أنت متأكد؟`
+          : `هل تريد تغيير حالة الطلب ${order.order_number} إلى "${ORDER_STATUS_AR[nextStatus]}"؟`,
+      danger: nextStatus === 'confirmed' || nextStatus === 'cancelled',
+    });
+    if (!ok) return;
     setBusyOrderId(order.id);
     try {
       if (nextStatus === 'confirmed') {

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Loader2, MapPin, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 import { useAdminToast } from '../components/Toast';
+import { useAdminConfirm } from '../components/AdminConfirmDialog';
 import ConfirmDialog from '../components/ConfirmDialog';
 import {
   createCommune,
@@ -27,6 +28,7 @@ function normalizeSearchText(input: string): string {
 
 export default function CommunesPage({ deliveryRates }: CommunesPageProps) {
   const { showToast } = useAdminToast();
+  const { confirmChange } = useAdminConfirm();
   const [selectedWilaya, setSelectedWilaya] = useState<string>('all');
   const [search, setSearch] = useState('');
   const [communes, setCommunes] = useState<CommuneItem[]>([]);
@@ -102,6 +104,13 @@ export default function CommunesPage({ deliveryRates }: CommunesPageProps) {
       showToast('error', 'يرجى إدخال اسم البلدية');
       return;
     }
+    const ok = await confirmChange({
+      title: editing ? 'تأكيد تعديل البلدية' : 'تأكيد إضافة بلدية',
+      message: editing
+        ? `هل تريد حفظ التعديلات على بلدية "${formNameAr.trim() || formName.trim()}"؟`
+        : `هل تريد إضافة بلدية "${formNameAr.trim() || formName.trim()}"؟`,
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       if (editing) {
